@@ -31,6 +31,15 @@ export interface Player {
   /** Average match rating over the last five matches, 1 to 10. */
   form?: number;
   injuredWeeks?: number;
+  /** Wage per year in dollars, and the last season it covers. */
+  contract?: { wage: number; expires: number };
+  /** Career stats for this club, for milestones and records. */
+  apps?: number;
+  goals?: number;
+  joinedYear?: number;
+  fromAcademy?: boolean;
+  /** Overall at the end of each season, for the growth view. */
+  hist?: { year: number; ovr: number }[];
 }
 
 export type Formation = "4-4-2" | "4-3-3" | "3-5-2";

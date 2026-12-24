@@ -1,5 +1,6 @@
 import { Badge, Button, Group, Kbd, Stack, Text } from "@mantine/core";
 import { useHotkeys } from "@mantine/hooks";
+import { useSpace } from "./keys";
 import { CHANCE_LABEL, chanceTier, resolveMoment, type ChanceTier, type MomentOption, type MomentResult, type MomentSetup } from "@lets-fm/engine";
 import { useEffect, useRef, useState } from "react";
 
@@ -82,18 +83,7 @@ function TimingBar({ target, width, onTap }: { target: number; width: number; on
     return () => cancelAnimationFrame(raf);
   }, []);
   const tap = () => onTap(Math.min(0.5, Math.abs(posRef.current - target)));
-  const tapRef = useRef(tap);
-  tapRef.current = tap;
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === "Space") {
-        e.preventDefault();
-        tapRef.current();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  useSpace(tap);
   return (
     <Stack gap="xs">
       <div style={{ position: "relative", height: 28, background: "var(--mantine-color-dark-5)", borderRadius: 14, overflow: "hidden" }}>
@@ -145,6 +135,28 @@ function OptionButton({ opt, kind, timingOn, disabled, hotkey, onPick }: { opt: 
   );
 }
 
+/** The odds, the roll, and where the roll landed: a roll under the odds is a success. */
+export function RollPanel({ result, timingOn }: { result: MomentResult; timingOn: boolean }) {
+  const odds = Math.round(result.odds * 100);
+  const roll = Math.round(result.roll * 100);
+  return (
+    <Stack gap={6}>
+      <Group gap="lg" wrap="wrap">
+        <div><Text size="xs" c="dimmed">{result.shown !== null && !timingOn ? "Odds you saw" : "Base odds"}</Text><Text fw={700}>{result.shown !== null ? pct(result.shown) : "none shown"}</Text></div>
+        {result.timingMult !== 1 && <div><Text size="xs" c="dimmed">Timing</Text><Text fw={700}>x{result.timingMult.toFixed(2)}</Text></div>}
+        <div><Text size="xs" c="dimmed">Real odds</Text><Text fw={700}>{odds}%</Text></div>
+        <div><Text size="xs" c="dimmed">Roll</Text><Text fw={700} c={result.success ? "green" : "red"}>{roll}</Text></div>
+        <div><Text size="xs" c="dimmed">Needed</Text><Text fw={700}>under {odds}</Text></div>
+      </Group>
+      <div role="img" aria-label={`Roll ${roll} against odds ${odds}`} style={{ position: "relative", height: 14, background: "var(--mantine-color-dark-5)", borderRadius: 7, overflow: "hidden" }}>
+        <div style={{ position: "absolute", left: 0, width: `${odds}%`, top: 0, bottom: 0, background: "#37b24d88" }} />
+        <div style={{ position: "absolute", left: `${roll}%`, top: 0, bottom: 0, width: 3, background: result.success ? "#fff" : "#ff6b6b", transform: "translateX(-1px)" }} />
+      </div>
+      <Text size="xs" c="dimmed">Green is the part of the dice that works. The marker is where the roll landed.</Text>
+    </Stack>
+  );
+}
+
 export function MomentView({ setup, intro, homeName, awayName, onDone }: { setup: MomentSetup; intro: string; homeName: string; awayName: string; onDone: (r: MomentResult) => void }) {
   const [chosen, setChosen] = useState<string | null>(null);
   const [result, setResult] = useState<MomentResult | null>(null);
@@ -153,10 +165,9 @@ export function MomentView({ setup, intro, homeName, awayName, onDone }: { setup
     if (!setup.timing.enabled) setResult(resolveMoment(setup, id, null));
   };
   const anyGuess = setup.options.some((o) => o.visible && !o.intentRevealed);
-  useHotkeys([
-    ...setup.options.map((o, i) => [String(i + 1), () => { if (!chosen && !result && o.visible) pick(o.id); }] as [string, () => void]),
-    ["Enter", () => { if (result) onDone(result); }],
-  ]);
+  useHotkeys(setup.options.map((o, i) => [String(i + 1), () => { if (!chosen && !result && o.visible) pick(o.id); }] as [string, () => void]));
+  // Space is the only action key: it taps the timing bar, and then it continues. The short delay stops one double tap doing both.
+  useSpace(() => { if (result) onDone(result); }, result !== null, 500);
 
   return (
     <Stack gap="md">
@@ -193,11 +204,18 @@ export function MomentView({ setup, intro, homeName, awayName, onDone }: { setup
       {result && (
         <Stack gap="xs">
           <Text fw={700} c={result.success ? "green" : "red"}>{result.reason}</Text>
+          <RollPanel result={result} timingOn={setup.timing.enabled} />
+          {!result.success && (
+            <Stack gap={2}>
+              <Text size="sm" fw={600}>Why it failed</Text>
+              {result.why.map((w, i) => <Text key={i} size="sm" c={i === result.why.length - 1 ? "dimmed" : undefined}>{w}</Text>)}
+            </Stack>
+          )}
           {result.reveal.map((r) => (
-            <Text key={r} size="sm" c="dimmed">{r}</Text>
+            <Text key={r} size="xs" c="dimmed">{r}</Text>
           ))}
-          <Text size="xs" c="dimmed">Committed roll {result.roll.toFixed(2)} against {result.odds.toFixed(2)}. Setup {setup.hash}.</Text>
-          <Button size="lg" onClick={() => onDone(result)} rightSection={<Kbd visibleFrom="sm">Enter</Kbd>}>Continue</Button>
+          <Text size="xs" c="dimmed">Rolls are fixed before the screen is shown. Setup {setup.hash}.</Text>
+          <Button size="lg" onClick={() => onDone(result)} rightSection={<Kbd visibleFrom="sm">Space</Kbd>}>Continue</Button>
         </Stack>
       )}
     </Stack>

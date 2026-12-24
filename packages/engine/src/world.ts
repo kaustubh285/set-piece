@@ -41,6 +41,23 @@ function makePlayer(rng: Rng, id: string, pos: Pos, quality: number): Player {
   };
 }
 
+/** A single generated player. The id keys the stream, so the same id always gives the same player. */
+export function generatePlayer(seed: string, id: string, pos: Pos, quality: number): Player {
+  return makePlayer(stream(seed, "world", "player", id), id, pos, quality);
+}
+
+/** n distinct invented club names, in a seeded order. */
+export function uniqueClubNames(seed: string, n: number): string[] {
+  const all: string[] = [];
+  for (const t of TOWNS) for (const s of SUFFIX) all.push(`${t} ${s}`);
+  const rng = stream(seed, "world", "names");
+  for (let i = all.length - 1; i > 0; i--) {
+    const j = rng.int(i + 1);
+    [all[i], all[j]] = [all[j]!, all[i]!];
+  }
+  return all.slice(0, n);
+}
+
 /** A generated squad of 22 around a quality level (about 8 to 13 for a league). */
 export function generateTeam(seed: string, id: string, name: string, quality: number): Team {
   const rng = stream(seed, "world", "team", id);
@@ -48,12 +65,12 @@ export function generateTeam(seed: string, id: string, name: string, quality: nu
 }
 
 /** A fictional league of n teams with a spread of quality. */
-export function generateLeague(seed: string, n = 16, meanQuality = 10, spread = 0.85): Team[] {
+export function generateLeague(seed: string, n = 16, meanQuality = 10, spread = 0.85, idPrefix = ""): Team[] {
   const rng = stream(seed, "world", "league");
   const teams: Team[] = [];
   for (let i = 0; i < n; i++) {
     const name = `${TOWNS[i % TOWNS.length]} ${SUFFIX[rng.int(SUFFIX.length)]}`;
-    teams.push(generateTeam(seed, `t${i}`, name, meanQuality + rng.normal() * spread));
+    teams.push(generateTeam(seed, `${idPrefix}t${i}`, name, meanQuality + rng.normal() * spread));
   }
   return teams;
 }

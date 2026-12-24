@@ -1,6 +1,6 @@
 import { DEFAULT_SETTINGS, type SeasonState, type Settings } from "@lets-fm/engine";
 
-const SAVE = "lets-fm-save-v1";
+const SAVE = "lets-fm-save-v2";
 const SETTINGS = "lets-fm-settings-v1";
 const hasStorage = () => typeof localStorage !== "undefined";
 
@@ -10,7 +10,7 @@ export function loadSeason(): SeasonState | null {
     const raw = localStorage.getItem(SAVE);
     if (!raw) return null;
     const s = JSON.parse(raw) as SeasonState;
-    return s && Array.isArray(s.teams) && typeof s.seed === "string" ? s : null;
+    return s && Array.isArray(s.teams) && Array.isArray(s.tiers) && s.club && s.board && typeof s.seed === "string" ? s : null;
   } catch {
     return null;
   }

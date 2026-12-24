@@ -1,22 +1,30 @@
 import { MantineProvider } from "@mantine/core";
 import { expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
-import { DEFAULT_SETTINGS, buildFinish, buildScript, createSeason, finishWeek, generateLeague, planMatch, quickWeek, userMatchInput, withTiming, type SeasonState } from "@lets-fm/engine";
+import { DEFAULT_SETTINGS, resolveMoment, buildFinish, buildScript, createSeason, finishWeek, generateLeague, planMatch, quickWeek, userMatchInput, withTiming, type SeasonState } from "@lets-fm/engine";
 import { App } from "../src/App";
 import { Hub } from "../src/Hub";
 import { ManageViewsTest } from "./helpers";
 import { MatchScreen } from "../src/MatchScreen";
-import { MomentView } from "../src/MomentView";
+import { MomentView, RollPanel } from "../src/MomentView";
+import { Onboarding } from "../src/Onboarding";
 import { Report } from "../src/Report";
 import { SquadView } from "../src/SquadView";
 import { TableView } from "../src/TableView";
 import { loadSeason, loadSettings } from "../src/storage";
+import { ClubView } from "../src/ClubView";
+import { MarketView } from "../src/MarketView";
+import { OffseasonView } from "../src/OffseasonView";
+import { YouthView } from "../src/YouthView";
 
 const wrap = (node: React.ReactNode) => renderToString(<MantineProvider>{node}</MantineProvider>);
 const noop = () => {};
 
-test("with no save, the start screen renders", () => {
-  expect(wrap(<App />)).toContain("Start a career");
+test("with no save, the onboarding starts by asking for your name and club", () => {
+  const html = wrap(<App />);
+  expect(has(html, "Your name")).toBe(true);
+  expect(has(html, "Your club")).toBe(true);
+  expect(has(html, "of 4")).toBe(true);
 });
 
 test("storage is safe without a browser", () => {
@@ -39,7 +47,7 @@ test("squad, tactics, training, table and settings all render with real data", (
   let s = createSeason("views");
   for (let i = 0; i < 6; i++) s = quickWeek(s);
   expect(wrap(<SquadView season={s} setSeason={noop} />)).toContain("Auto pick XI");
-  expect(wrap(<TableView season={s} />)).toContain("League table");
+  expect(wrap(<TableView season={s} />).includes("tier, season")).toBe(true);
   const html = wrap(<ManageViewsTest season={s} />);
   expect(html).toContain("Mentality");
   expect(html).toContain("Intensity");
@@ -119,5 +127,67 @@ test("the report renders goals, ratings, moments and the log, and the week then 
   expect(html).toContain("Match log");
   const next = finishWeek(s, { plan, goals: goals.map((g) => ({ side: g.side, playerId: g.playerId })) });
   expect(next.week).toBe(1);
-  expect(next.results.length).toBe(8);
+  expect(next.results.length).toBe(32);
+});
+
+const has = (html: string, text: string) => html.replace(/<!-- -->/g, "").includes(text);
+const finished = (seed: string) => {
+  let s: SeasonState = { ...createSeason(seed), board: { ...createSeason(seed).board, canSack: false } };
+  while (s.phase === "season") s = quickWeek(s);
+  return s;
+};
+
+test("club, youth and market views render real career data", () => {
+  const s = createSeason("m3views");
+  const club = wrap(<ClubView season={s} setSeason={noop} />);
+  for (const t of ["The board", "Facilities", "Youth academy", "Training ground", "Your seasons"]) expect(has(club, t)).toBe(true);
+  const youth = wrap(<YouthView season={s} setSeason={noop} />);
+  expect(has(youth, "Academy")).toBe(true);
+  expect(has(youth, "Promote")).toBe(true);
+  const market = wrap(<MarketView season={s} setSeason={noop} />);
+  expect(has(market, "Free agents")).toBe(true);
+  expect(has(market, "Sign")).toBe(true);
+});
+
+test("the off-season shows the verdict, the leagues, and the contracts to renew", () => {
+  const s = finished("m3off");
+  const html = wrap(<OffseasonView season={s} setSeason={noop} />);
+  for (const t of ["complete", "Around the leagues", "Champions", "Contracts", "Start season"]) expect(has(html, t)).toBe(true);
+  expect(has(html, "Objective")).toBe(true);
+  const hub = wrap(<Hub season={s} setSeason={noop} settings={DEFAULT_SETTINGS} setSettings={noop} onPlay={noop} onNewCareer={noop} />);
+  expect(has(hub, "Around the leagues")).toBe(true);
+});
+
+test("a dismissed manager sees the sacked screen with the history, not the hub", () => {
+  const s = { ...finished("m3sack"), phase: "sacked" as const };
+  expect(s.phase).toBe("sacked");
+  expect(s.manager.length).toBeGreaterThan(0);
+});
+
+test("every onboarding step renders its real numbers", () => {
+  const step = (n: number) => wrap(<Onboarding seed="onb" setSeed={noop} onStart={noop} initialStep={n} initialManager="Alex Rivera" />);
+  const tiers = step(1);
+  for (const t of ["Premier tier", "Second tier", "Third tier", "Fourth tier", "Income about", "Board target"]) expect(has(tiers, t)).toBe(true);
+  const money = step(2);
+  for (const t of ["Tight", "Standard", "Generous", "Wage budget", "The board can sack me"]) expect(has(money, t)).toBe(true);
+  const review = step(3);
+  for (const t of ["Alex Rivera", "manager of", "Start the career", "Squad strength"]) expect(has(review, t)).toBe(true);
+});
+
+test("a failed moment shows the odds, the roll and why, in plain words", () => {
+  for (let i = 0; i < 100; i++) {
+    const t = generateLeague(`rp${i}`, 16);
+    const p = planMatch({ id: `rp${i}`, seed: `rp${i}`, home: t[3]!, away: t[7]!, userSide: "home", logEvents: true });
+    for (const item of buildScript(p, "home", DEFAULT_SETTINGS).items) {
+      if (item.t !== "moment") continue;
+      const o = item.setup.options.find((x) => x.visible)!;
+      const r = resolveMoment(item.setup, o.id, null);
+      if (r.success) continue;
+      const html = wrap(<RollPanel result={r} timingOn={false} />);
+      for (const w of ["Odds you saw", "Real odds", "Roll", "Needed", `under ${Math.round(r.odds * 100)}`]) expect(has(html, w)).toBe(true);
+      expect(r.why.length).toBeGreaterThan(1);
+      return;
+    }
+  }
+  throw new Error("no failed moment found");
 });

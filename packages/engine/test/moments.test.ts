@@ -229,3 +229,55 @@ describe("chance quality", () => {
     expect(seen).toBeGreaterThan(0);
   });
 });
+
+describe("why a moment failed", () => {
+  test("every miss carries tiny-words reasons built from the real odds and roll, and hits carry none", async () => {
+    const { generateLeague, planMatch, buildScript, resolveMoment, DEFAULT_SETTINGS } = await import("../src");
+    let misses = 0, hits = 0;
+    const kinds = new Set<string>();
+    for (let i = 0; i < 120; i++) {
+      const t = generateLeague(`why${i}`, 16);
+      const p = planMatch({ id: `why${i}`, seed: `why${i}`, home: t[3]!, away: t[7]!, userSide: "home", logEvents: true });
+      for (const item of buildScript(p, "home", { ...DEFAULT_SETTINGS, momentCount: 9 }).items) {
+        if (item.t !== "moment") continue;
+        for (const o of item.setup.options.filter((x) => x.visible)) {
+          const r = resolveMoment(item.setup, o.id, null);
+          expect(r.shown).toBe(o.shownOdds);
+          if (r.success) { hits++; expect(r.why).toEqual([]); continue; }
+          misses++;
+          kinds.add(item.setup.kind);
+          const last = r.why[r.why.length - 1]!;
+          expect(last).toContain(`Roll ${Math.round(o.execRoll * 100)}, needed under ${Math.round(r.odds * 100)}`);
+          expect(r.roll).toBeGreaterThanOrEqual(r.odds);
+          // A hidden edge is only blamed when it really lowered the odds.
+          const blamed = r.why.some((w) => w.includes("cut the odds"));
+          expect(blamed).toBe(o.odds / o.baseOdds < 0.97);
+          expect(r.why.every((w) => w.length < 220)).toBe(true);
+        }
+      }
+    }
+    expect(misses).toBeGreaterThan(50);
+    expect(hits).toBeGreaterThan(50);
+    expect([...kinds].sort()).toEqual(["final_ball", "finish", "penalty", "take_on"]);
+  });
+
+  test("bad timing is named as a reason and a hard move names the skill", async () => {
+    const { generateLeague, planMatch, buildScript, resolveMoment, withTiming, DEFAULT_SETTINGS } = await import("../src");
+    let timing = false, skill = false;
+    for (let i = 0; i < 200 && !(timing && skill); i++) {
+      const t = generateLeague(`tm${i}`, 16);
+      const p = planMatch({ id: `tm${i}`, seed: `tm${i}`, home: t[3]!, away: t[7]!, userSide: "home", logEvents: true });
+      for (const item of buildScript(p, "home", { ...DEFAULT_SETTINGS, momentCount: 9 }).items) {
+        if (item.t !== "moment") continue;
+        const setup = withTiming(item.setup, true);
+        for (const o of setup.options.filter((x) => x.visible)) {
+          const bad = resolveMoment(setup, o.id, { error: 0.5 });
+          if (!bad.success && bad.why.some((w) => w.includes("timing was off"))) timing = true;
+          if (!bad.success && o.comfort !== "comfortable" && bad.why.some((w) => w.includes(`${o.skill.attr} ${o.skill.have}, move needs ${o.skill.need}`))) skill = true;
+        }
+      }
+    }
+    expect(timing).toBe(true);
+    expect(skill).toBe(true);
+  });
+});

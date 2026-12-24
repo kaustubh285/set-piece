@@ -1,6 +1,7 @@
-import { Button, Card, Container, Stack, Text, TextInput, Title } from "@mantine/core";
-import { createSeason, finishWeek, userMatchInput, type MatchInput, type SeasonState, type Side } from "@lets-fm/engine";
+import { Badge, Button, Card, Container, Stack, Table, Text, Title } from "@mantine/core";
+import { TIER_NAMES, finishWeek, ord, userMatchInput, userTeam, type MatchInput, type SeasonState, type Side } from "@lets-fm/engine";
 import { useEffect, useState } from "react";
+import { Onboarding } from "./Onboarding";
 import { Hub } from "./Hub";
 import { MatchScreen, type MatchSummary } from "./MatchScreen";
 import { Report } from "./Report";
@@ -25,20 +26,32 @@ export function App() {
   }, [season]);
   useEffect(() => saveSettings(settings), [settings]);
 
-  if (!season) {
+  if (!season) return <Onboarding seed={seed} setSeed={setSeed} onStart={setSeason} />;
+
+  if (season.phase === "sacked") {
+    const me = userTeam(season);
     return (
       <Container size="xs" py="xl">
         <Stack gap="lg">
           <div>
-            <Title order={2}>Let's FM</Title>
-            <Text c="dimmed">Take a small club up a fictional league. Your squad and tactics create the chances, and you decide the big moments.</Text>
+            <Text size="xs" c="dimmed">Season {season.year}, week {season.week}</Text>
+            <Title order={2}>You have been dismissed</Title>
+            <Text c="dimmed">{season.news.filter((n) => n.kind === "board").slice(-1)[0]?.text}</Text>
           </div>
-          <Card withBorder padding="lg">
-            <Stack gap="md">
-              <TextInput label="Career seed" description="The same seed builds the same league." value={seed} onChange={(e) => setSeed(e.currentTarget.value)} />
-              <Button size="md" onClick={() => setSeason(createSeason(seed.trim() || newSeed()))}>Start a career</Button>
-            </Stack>
+          <Card withBorder padding="md">
+            <Title order={5} mb="xs">{season.manager} at {me.name}</Title>
+            {season.history.length === 0 ? <Text size="sm" c="dimmed">You did not finish a full season.</Text> : (
+              <Table fz="sm" verticalSpacing={2}>
+                <Table.Thead><Table.Tr><Table.Th>Year</Table.Th><Table.Th>Tier</Table.Th><Table.Th ta="right">Finish</Table.Th><Table.Th>Board</Table.Th></Table.Tr></Table.Thead>
+                <Table.Tbody>
+                  {season.history.map((h) => (
+                    <Table.Tr key={h.year}><Table.Td>{h.year}</Table.Td><Table.Td>{TIER_NAMES[h.tier]}</Table.Td><Table.Td ta="right">{h.position}{ord(h.position)}</Table.Td><Table.Td><Badge size="xs" variant="light" color={h.met ? "green" : "red"}>{h.met ? "Met" : "Missed"}</Badge></Table.Td></Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            )}
           </Card>
+          <Button size="md" onClick={() => { clearSeason(); setSeason(null); setSeed(newSeed()); }}>Start a new career</Button>
         </Stack>
       </Container>
     );

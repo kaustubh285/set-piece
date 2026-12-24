@@ -19,6 +19,7 @@ import {
   type Side,
 } from "@lets-fm/engine";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useSpace } from "./keys";
 import { MomentView } from "./MomentView";
 
 export interface MomentLogEntry {
@@ -29,6 +30,8 @@ export interface MomentLogEntry {
   xg: number;
   success: boolean;
   reason: string;
+  roll: number;
+  why: string[];
 }
 
 export interface MatchSummary {
@@ -101,7 +104,7 @@ export function MatchScreen({ input, userSide, settings, onFinish }: { input: Ma
     if (!pending) return;
     const { setup } = pending;
     setFeed((f) => [...f, ...momentOutcomeItems(plan, setup, result)]);
-    setMoments((m) => [...m, { minute: setup.minute, kind: setup.kind, choice: setup.options.find((o) => o.id === result.chosen)?.label ?? result.chosen, odds: result.odds, xg: setup.xg, success: result.success, reason: result.reason }]);
+    setMoments((m) => [...m, { minute: setup.minute, kind: setup.kind, choice: setup.options.find((o) => o.id === result.chosen)?.label ?? result.chosen, odds: result.odds, xg: setup.xg, success: result.success, reason: result.reason, roll: result.roll, why: result.why }]);
     if ((setup.kind === "final_ball" || setup.kind === "take_on") && result.next) {
       const arrival = plan.arrivals[setup.arrivalIndex]!;
       const finish = withTiming(buildFinish(plan, arrival, result.next.carrier, result.next.xg), settings.timing.finish);
@@ -111,17 +114,18 @@ export function MatchScreen({ input, userSide, settings, onFinish }: { input: Ma
     }
   }
 
-  useHotkeys([
-    ["space", () => { if (!paused) setSkipping(true); }],
+  // 1 to 3 pick the speed, but only while no moment is open: inside a moment they pick options.
+  useHotkeys(pending ? [] : [
     ["1", () => setSpeed("slow")],
     ["2", () => setSpeed("normal")],
     ["3", () => setSpeed("fast")],
-    ["Enter", () => {
-      if (pending) return;
-      if (halftime) setHalftime(false);
-      else if (done) finish();
-    }],
   ]);
+  // Space is the single action key. During a moment it belongs to the moment.
+  useSpace(() => {
+    if (halftime) setHalftime(false);
+    else if (done) finish();
+    else if (!paused) setSkipping(true);
+  }, pending === null, 250);
 
   function finish() {
     onFinish({ plan, userSide, goals, moments, autoScore: { home: plan.homeGoals, away: plan.awayGoals }, momentCount: script.momentArrivals.length });
@@ -172,12 +176,12 @@ export function MatchScreen({ input, userSide, settings, onFinish }: { input: Ma
           <Card withBorder padding="md">
             <Group justify="space-between">
               <Text>Half-time. Same plan for the second half.</Text>
-              <Button onClick={() => setHalftime(false)} rightSection={<Kbd visibleFrom="sm">Enter</Kbd>}>Second half</Button>
+              <Button onClick={() => setHalftime(false)} rightSection={<Kbd visibleFrom="sm">Space</Kbd>}>Second half</Button>
             </Group>
           </Card>
         )}
         {done && (
-          <Button size="lg" onClick={finish} rightSection={<Kbd visibleFrom="sm">Enter</Kbd>}>See the full-time report</Button>
+          <Button size="lg" onClick={finish} rightSection={<Kbd visibleFrom="sm">Space</Kbd>}>See the full-time report</Button>
         )}
       </Stack>
 

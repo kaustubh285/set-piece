@@ -1,5 +1,5 @@
 import { Accordion, Badge, Button, Card, Container, Group, Kbd, Stack, Table, Text, Title } from "@mantine/core";
-import { useHotkeys } from "@mantine/hooks";
+import { useSpace } from "./keys";
 import { CHANCE_LABEL, chanceTier, clock, weekRatings, type SeasonState } from "@lets-fm/engine";
 import type { MatchSummary } from "./MatchScreen";
 import { KIND_LABEL } from "./MomentView";
@@ -14,7 +14,7 @@ export function Report({ summary, season, onContinue }: { summary: MatchSummary;
   const luck = (side: "home" | "away") => score[side] - plan.xg[side];
   const ratings = weekRatings(season, plan, goals.map((g) => ({ side: g.side, playerId: g.playerId })));
   const myXi = (userSide === "home" ? plan.home : plan.away).players.slice(0, 11);
-  useHotkeys([["Enter", onContinue]]);
+  useSpace(onContinue, true, 500);
   const best = [...myXi].sort((a, b) => (ratings.get(b.id) ?? 0) - (ratings.get(a.id) ?? 0))[0];
 
   return (
@@ -91,6 +91,8 @@ export function Report({ summary, season, onContinue }: { summary: MatchSummary;
                 <Stack gap={0}>
                   <Text size="sm" fw={600}>{Math.ceil(m.minute)}' {KIND_LABEL[m.kind as keyof typeof KIND_LABEL]}: {m.choice} ({CHANCE_LABEL[chanceTier(m.xg)].toLowerCase()}, {m.xg.toFixed(2)} xG)</Text>
                   <Text size="xs" c="dimmed">{m.reason}</Text>
+                  <Text size="xs" c={m.success ? "green.8" : "red.7"}>Odds {Math.round(m.odds * 100)}, roll {Math.round(m.roll * 100)}: {m.success ? "under the odds, so it worked." : `over the odds, so it failed.`}</Text>
+                  {!m.success && m.why.slice(0, -1).map((w, j) => <Text key={j} size="xs" c="dimmed">{w}</Text>)}
                 </Stack>
                 <Badge color={m.success ? "green" : "red"} variant="light">{Math.round(m.odds * 100)}%</Badge>
               </Group>
@@ -125,7 +127,7 @@ export function Report({ summary, season, onContinue }: { summary: MatchSummary;
           </Accordion.Item>
         </Accordion>
 
-        <Button size="lg" onClick={onContinue} rightSection={<Kbd visibleFrom="sm">Enter</Kbd>}>Continue</Button>
+        <Button size="lg" onClick={onContinue} rightSection={<Kbd visibleFrom="sm">Space</Kbd>}>Continue</Button>
       </Stack>
     </Container>
   );

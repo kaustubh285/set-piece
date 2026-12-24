@@ -55,6 +55,10 @@ export interface MomentOption {
   shotOdds: number | null;
   /** The hidden fact the reveal will show. */
   hidden: string;
+  /** The odds with the hidden facts averaged out: what you are shown when you have not read the play. */
+  baseOdds: number;
+  /** The skill this move leans on, for the explanation. */
+  skill: { attr: string; have: number; need: number };
 }
 
 export interface MomentSetup {
@@ -92,6 +96,10 @@ export interface MomentResult {
   timingMult: number;
   /** One-line reason shown right after the choice. */
   reason: string;
+  /** The odds the player saw before choosing, or null if they were not shown any. */
+  shown: number | null;
+  /** Tiny-words reasons a move failed, built only from committed facts. Empty on success. */
+  why: string[];
   /** Everything that was hidden, now shown. */
   reveal: string[];
   /** Final ball success leads straight into a Finish with this boosted chance. */
@@ -187,6 +195,8 @@ export function buildFinalBall(plan: MatchPlan, arrival: Arrival): MomentSetup {
       shotOdds: visible ? shotOdds : null,
       target: targetIdx,
       hidden: COVER[cover].note,
+      baseOdds: expected,
+      skill: { attr: "passing", have: carrier.attrs.passing, need: t.need },
     });
     scene.push({ id: `a-${t.id}`, name: target.name, role: "attacker", x: t.x, y: t.y, optionId: t.id });
     // A covering defender sits next to the runner when the option is covered; others hover.
@@ -238,6 +248,8 @@ export function buildFinish(plan: MatchPlan, arrival: Arrival, carrierIdx: numbe
       chanceXg: xg,
       shotOdds: null,
       hidden: d.hidden,
+      baseOdds: expected,
+      skill: { attr: "finishing", have: shooter.attrs.finishing, need: d.need },
     };
   });
 
@@ -297,6 +309,8 @@ export function buildTakeOn(plan: MatchPlan, arrival: Arrival): MomentSetup {
       shotOdds: goalOdds(chanceXg, finishingOf(next), arrival.finishAdj.keeper, arrival.finishAdj.fatigue),
       target: d.id === "layoff" ? supportIdx : carrierIdx,
       hidden: d.hidden,
+      baseOdds: expected,
+      skill: { attr: "dribbling", have: carrier.attrs.dribbling, need: d.need },
     };
   });
   const scene: ScenePlayer[] = [
@@ -347,6 +361,8 @@ export function buildPenalty(plan: MatchPlan, arrival: Arrival): MomentSetup {
       chanceXg: arrival.xg,
       shotOdds: null,
       hidden: dive === d.id ? "the keeper guessed right and dived that way" : dive === "center" ? "the keeper stayed in the middle" : `the keeper dived ${dive}`,
+      baseOdds: expected,
+      skill: { attr: "composure", have: taker.attrs.composure, need: d.need },
     };
   });
   const scene: ScenePlayer[] = [
@@ -369,6 +385,34 @@ export function timingMultiplier(tap: Tap, window: number): number {
   return 0.7;
 }
 
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+const whole = (p: number) => Math.round(p * 100);
+
+/** Why a move failed, in tiny words. Every line comes from a committed value, so none of it is invented after the fact. */
+export function explainMiss(setup: MomentSetup, opt: MomentOption, odds: number, tm: number): string[] {
+  const why: string[] = [];
+  const who = setup.carrierName.split(" ").slice(-1)[0];
+  const edge = opt.odds / opt.baseOdds;
+  if (edge < 0.97) {
+    why.push(`${cap(opt.hidden)}. That cut the odds (x${edge.toFixed(2)}). ${opt.intentRevealed ? "You had read it, so the odds you saw already showed it." : "You could not see it."}`);
+  } else if (edge > 1.03) {
+    why.push(`${cap(opt.hidden)}. That helped (x${edge.toFixed(2)}), but not enough.`);
+  }
+  if (opt.comfort !== "comfortable") {
+    why.push(`${who} found it hard: ${opt.skill.attr} ${opt.skill.have}, move needs ${opt.skill.need}. Odds x${comfortMult[opt.comfort]}.`);
+  }
+  if (tm < 1) why.push(`The timing was off. Odds x${tm.toFixed(2)}.`);
+  if ((setup.kind === "finish" || setup.kind === "penalty") && setup.xg < 0.3) {
+    why.push(`${CHANCE_LABEL[chanceTier(setup.xg)]} (xG ${setup.xg.toFixed(2)}). Most of these do not go in.`);
+  }
+  const gap = whole(opt.execRoll) - whole(odds);
+  const closeness = gap <= 8 ? "a near miss" : gap <= 25 ? "a clear miss" : "it was never close";
+  const luck = `Roll ${whole(opt.execRoll)}, needed under ${whole(odds)}: ${closeness}.`;
+  if (why.length === 0) why.push(`Nothing went wrong. At ${whole(odds)}%, about ${100 - whole(odds)} in 100 tries miss, and this was one.`);
+  why.push(luck);
+  return why;
+}
+
 /** Pure function of setup, choice and tap. It reads only committed values. */
 export function resolveMoment(setup: MomentSetup, optionId: string, tap: Tap | null): MomentResult {
   const opt = setup.options.find((o) => o.id === optionId);
@@ -377,6 +421,8 @@ export function resolveMoment(setup: MomentSetup, optionId: string, tap: Tap | n
   const odds = clamp(opt.odds * tm, 0.02, 0.97);
   const success = opt.execRoll < odds;
   const pct = `${Math.round(odds * 100)}%`;
+  const why = success ? [] : explainMiss(setup, opt, odds, tm);
+  const shown = opt.shownOdds;
   const tapNote = setup.timing.enabled && tap ? (tm > 1 ? " Perfect timing." : tm < 1 ? " The timing was off." : " Good timing.") : "";
 
   if (setup.kind === "finish" || setup.kind === "penalty") {
@@ -384,7 +430,7 @@ export function resolveMoment(setup: MomentSetup, optionId: string, tap: Tap | n
       ? `${opt.label} at ${pct}, and it goes in.${tapNote}`
       : `${opt.label} at ${pct}, and it does not go in.${tapNote}`;
     const extra = setup.keeper ? [`Keeper lean: ${setup.keeper.lean}${setup.keeper.rushing ? ", rushing out" : ""}.`] : setup.penalty ? [`Keeper dived ${setup.penalty.dive}.`] : [];
-    return { success, chosen: opt.id, odds, roll: opt.execRoll, timingMult: tm, reason, reveal: [`Reveal: ${opt.hidden}.`, ...extra] };
+    return { success, chosen: opt.id, odds, roll: opt.execRoll, timingMult: tm, reason, shown, why, reveal: [`Reveal: ${opt.hidden}.`, ...extra] };
   }
 
   const others = setup.kind === "take_on" ? [] : setup.options.filter((o) => o.id !== opt.id && o.visible).map((o) => `${o.label}: ${o.hidden}`);
@@ -399,6 +445,8 @@ export function resolveMoment(setup: MomentSetup, optionId: string, tap: Tap | n
     roll: opt.execRoll,
     timingMult: tm,
     reason,
+    shown,
+    why,
     reveal: [`Reveal: ${opt.hidden}.`, ...others.map((o) => `Also: ${o}.`)],
     next: success && opt.target !== undefined ? { carrier: opt.target, xg: setup.xg * opt.xgMult } : undefined,
   };

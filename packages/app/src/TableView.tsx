@@ -1,15 +1,20 @@
-import { Badge, Card, Stack, Table, Text, Title } from "@mantine/core";
-import { WEEKS, leagueTable, teamById, userTeam, type SeasonState } from "@lets-fm/engine";
+import { Badge, Card, SegmentedControl, Stack, Table, Text, Title } from "@mantine/core";
+import { MOVES, TIERS, TIER_NAMES, WEEKS, leagueTable, teamById, userTeam, userTier, type SeasonState } from "@lets-fm/engine";
+import { useState } from "react";
 
 export function TableView({ season }: { season: SeasonState }) {
-  const rows = leagueTable(season);
+  const mineTier = userTier(season);
+  const [tier, setTier] = useState(String(mineTier));
+  const t = Number(tier);
+  const rows = leagueTable(season, t);
   const me = userTeam(season);
   const mine = season.results.filter((r) => r.home === me.id || r.away === me.id).slice(-6).reverse();
-  const upcoming = season.fixtures.filter((f) => f.round >= season.week && (f.home === me.id || f.away === me.id)).slice(0, 5);
+  const upcoming = season.phase !== "season" ? [] : season.fixtures.filter((f) => f.round >= season.week && (f.home === me.id || f.away === me.id)).slice(0, 5);
   return (
     <Stack gap="md">
       <Card withBorder padding="md">
-        <Title order={5} mb="xs">League table, season {season.year}</Title>
+        <Title order={5} mb="xs">{TIER_NAMES[t]} tier, season {season.year}</Title>
+        <SegmentedControl size="xs" mb="sm" value={tier} onChange={setTier} data={Array.from({ length: TIERS }, (_, i) => ({ value: String(i), label: i === mineTier ? `${TIER_NAMES[i]} (you)` : TIER_NAMES[i]! }))} />
         <div style={{ overflowX: "auto" }}>
           <Table fz="sm" verticalSpacing={3} highlightOnHover>
             <Table.Thead>
@@ -18,7 +23,7 @@ export function TableView({ season }: { season: SeasonState }) {
             <Table.Tbody>
               {rows.map((r, i) => (
                 <Table.Tr key={r.team.id} bg={r.team.id === me.id ? "var(--mantine-color-blue-light)" : undefined}>
-                  <Table.Td>{i + 1}</Table.Td>
+                  <Table.Td style={{ borderLeft: `3px solid ${t > 0 && i < MOVES ? "var(--mantine-color-green-6)" : t < TIERS - 1 && i >= rows.length - MOVES ? "var(--mantine-color-red-6)" : "transparent"}` }}>{i + 1}</Table.Td>
                   <Table.Td fw={r.team.id === me.id ? 700 : 400}>{r.team.name}</Table.Td>
                   <Table.Td ta="right">{r.played}</Table.Td>
                   <Table.Td ta="right">{r.won}</Table.Td>
@@ -31,7 +36,7 @@ export function TableView({ season }: { season: SeasonState }) {
             </Table.Tbody>
           </Table>
         </div>
-        <Text size="xs" c="dimmed" mt="xs">{WEEKS} matches each. Board objective: {season.objective.text}.</Text>
+        <Text size="xs" c="dimmed" mt="xs">{WEEKS} matches each.{t > 0 ? ` Green: top ${MOVES} are promoted.` : ""}{t < TIERS - 1 ? ` Red: bottom ${MOVES} are relegated.` : ""} Board objective: {season.objective.text}.</Text>
       </Card>
       <Card withBorder padding="md">
         <Title order={5} mb="xs">Your results</Title>

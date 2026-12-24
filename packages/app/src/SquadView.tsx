@@ -1,5 +1,5 @@
 import { Badge, Button, Card, Checkbox, Drawer, Group, Progress, SegmentedControl, Stack, Table, Text, Title } from "@mantine/core";
-import { FORMATIONS, effective, overall, setFormation, toggleStarter, userTeam, validLineup, type Attrs, type Formation, type Player, type Pos, type SeasonState } from "@lets-fm/engine";
+import { FORMATIONS, effective, money, overall, setFormation, toggleStarter, userTeam, validLineup, type Attrs, type Formation, type Player, type Pos, type SeasonState } from "@lets-fm/engine";
 import { useState } from "react";
 
 const POS_ORDER: Record<Pos, number> = { GK: 0, DF: 1, MF: 2, FW: 3 };
@@ -21,7 +21,13 @@ function Profile({ season, player, onClose }: { season: SeasonState; player: Pla
           <Badge variant="light" color="gray">Overall {overall(player).toFixed(1)}</Badge>
           <Badge variant="light" color="teal">Potential about {player.potential}</Badge>
           {(player.injuredWeeks ?? 0) > 0 && <Badge color="red">Injured, {player.injuredWeeks} wk</Badge>}
+          {player.fromAcademy && <Badge variant="light" color="teal">Academy graduate</Badge>}
         </Group>
+        <Text size="sm">
+          {player.contract ? `${money(player.contract.wage)} a year, contract to ${player.contract.expires}. ` : ""}
+          {player.apps ?? 0} appearances, {player.goals ?? 0} goals for the club.
+        </Text>
+        {(player.hist?.length ?? 0) > 0 && <Text size="xs" c="dimmed">Overall by season: {player.hist!.map((h) => `Y${h.year} ${h.ovr.toFixed(1)}`).join(", ")}</Text>}
         <Group grow>
           <Stack gap={2}><Text size="xs" c="dimmed">Condition {cond}%</Text><Progress value={cond} color={condColor(cond)} /></Stack>
           <Stack gap={2}><Text size="xs" c="dimmed">Morale {Math.round(player.morale ?? 50)}</Text><Progress value={player.morale ?? 50} color="blue" /></Stack>
@@ -84,7 +90,7 @@ export function SquadView({ season, setSeason }: { season: SeasonState; setSeaso
         <div style={{ overflowX: "auto" }}>
           <Table fz="sm" verticalSpacing={4} highlightOnHover>
             <Table.Thead>
-              <Table.Tr><Table.Th>XI</Table.Th><Table.Th>Player</Table.Th><Table.Th>Pos</Table.Th><Table.Th ta="right">Age</Table.Th><Table.Th ta="right">Ovr</Table.Th><Table.Th>Condition</Table.Th><Table.Th ta="right">Form</Table.Th><Table.Th>Status</Table.Th></Table.Tr>
+              <Table.Tr><Table.Th>XI</Table.Th><Table.Th>Player</Table.Th><Table.Th>Pos</Table.Th><Table.Th ta="right">Age</Table.Th><Table.Th ta="right">Ovr</Table.Th><Table.Th>Condition</Table.Th><Table.Th ta="right">Form</Table.Th><Table.Th ta="right">Wage</Table.Th><Table.Th>Status</Table.Th></Table.Tr>
             </Table.Thead>
             <Table.Tbody>
               {players.map((p) => {
@@ -99,6 +105,7 @@ export function SquadView({ season, setSeason }: { season: SeasonState; setSeaso
                     <Table.Td ta="right">{overall(p).toFixed(1)}</Table.Td>
                     <Table.Td miw={90}><Progress value={cond} color={condColor(cond)} size="md" /></Table.Td>
                     <Table.Td ta="right">{(p.form ?? 6).toFixed(1)}</Table.Td>
+                    <Table.Td ta="right" c={(p.contract?.expires ?? 99) <= season.year ? "orange.8" : "dimmed"}>{p.contract ? money(p.contract.wage) : ""}</Table.Td>
                     <Table.Td>{hurt ? <Badge size="xs" color="red">Out {p.injuredWeeks}wk</Badge> : cond < 60 ? <Badge size="xs" color="yellow">Tired</Badge> : ""}</Table.Td>
                   </Table.Tr>
                 );

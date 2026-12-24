@@ -16,7 +16,9 @@ import {
   type SeasonState,
 } from "../src";
 
+/** Sacking is off so these tests can follow a full season whatever the results. */
 const play = (s: SeasonState, weeks = WEEKS) => {
+  s = { ...s, board: { ...s.board, canSack: false } };
   for (let i = 0; i < weeks; i++) s = quickWeek(s);
   return s;
 };
@@ -26,33 +28,39 @@ describe("season", () => {
     const a = createSeason("career-1");
     const b = createSeason("career-1");
     expect(JSON.stringify(a)).toBe(JSON.stringify(b));
-    expect(a.teams.length).toBe(16);
+    expect(a.teams.length).toBe(64);
+    expect(a.tiers.map((t) => t.length)).toEqual([16, 16, 16, 16]);
+    expect(a.tiers[3]).toContain(a.userTeamId);
+    expect(new Set(a.teams.map((t) => t.name)).size).toBe(64);
     expect(a.lineup.length).toBe(11);
-    expect(a.objective.targetPosition).toBeGreaterThanOrEqual(2);
+    expect(a.objective.targetPosition).toBeGreaterThanOrEqual(1);
   });
 
   test("every round has each club playing exactly once, and a season is 30 matches each", () => {
     const s = createSeason("fix");
     for (let r = 0; r < WEEKS; r++) {
       const ids = s.fixtures.filter((f) => f.round === r).flatMap((f) => [f.home, f.away]);
-      expect(new Set(ids).size).toBe(16);
-      expect(ids.length).toBe(16);
+      expect(new Set(ids).size).toBe(64);
+      expect(ids.length).toBe(64);
     }
     const done = play(s);
     expect(done.week).toBe(WEEKS);
-    expect(done.results.length).toBe(WEEKS * 8);
-    for (const row of leagueTable(done)) expect(row.played).toBe(30);
+    expect(done.results.length).toBe(WEEKS * 8 * 4);
+    for (let t = 0; t < 4; t++) for (const row of leagueTable(done, t)) expect(row.played).toBe(30);
   });
 
   test("points add up: every match hands out 2 or 3 points", () => {
     const done = play(createSeason("pts"));
-    const pts = leagueTable(done).reduce((n, r) => n + r.points, 0);
-    const draws = done.results.filter((r) => r.homeGoals === r.awayGoals).length;
-    expect(pts).toBe(done.results.length * 3 - draws);
+    for (let t = 0; t < 4; t++) {
+      const pts = leagueTable(done, t).reduce((n, r) => n + r.points, 0);
+      const rs = done.results.filter((r) => r.tier === t);
+      const draws = rs.filter((r) => r.homeGoals === r.awayGoals).length;
+      expect(pts).toBe(rs.length * 3 - draws);
+    }
   });
 
   test("a season is a pure function of the seed: same seed, same table", () => {
-    const names = (s: SeasonState) => leagueTable(s).map((r) => `${r.team.id}:${r.points}:${r.gf}`).join();
+    const names = (s: SeasonState) => leagueTable(s, 3).map((r) => `${r.team.id}:${r.points}:${r.gf}`).join();
     expect(names(play(createSeason("same")))).toBe(names(play(createSeason("same"))));
     expect(names(play(createSeason("same")))).not.toBe(names(play(createSeason("other"))));
   });
@@ -88,6 +96,7 @@ describe("season", () => {
 
   test("injured players are swapped out of your lineup automatically", () => {
     let s = createSeason("injury");
+    s = { ...s, board: { ...s.board, canSack: false } };
     for (let i = 0; i < 25 && s.week < WEEKS; i++) {
       s = quickWeek(s);
       const hurt = new Set(userTeam(s).players.filter((p) => (p.injuredWeeks ?? 0) > 0).map((p) => p.id));
@@ -132,13 +141,17 @@ describe("season", () => {
 
   test("a second season carries the squad forward a year older", () => {
     const first = play(createSeason("two"));
+    expect(first.phase).toBe("offseason");
     const second = nextSeason(first);
     expect(second.year).toBe(2);
     expect(second.week).toBe(0);
     expect(second.results.length).toBe(0);
     expect(second.history.length).toBe(1);
-    const a = first.teams[0]!.players[0]!;
-    expect(second.teams[0]!.players[0]!.age).toBe((a.age ?? 25) + 1);
+    expect(second.phase).toBe("season");
+    // A player who stayed at the same club is a year older.
+    const a = first.teams.find((t) => t.id === first.tiers[0]![0])!.players.find((p) => (p.contract?.expires ?? 0) > 1 && (p.age ?? 0) < 32)!;
+    const after = second.teams.flatMap((t) => t.players).find((p) => p.id === a.id)!;
+    expect(after.age).toBe((a.age ?? 25) + 1);
   });
 
   test("finishWeek does nothing once the season is over", () => {
