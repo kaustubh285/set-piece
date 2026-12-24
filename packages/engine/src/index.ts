@@ -12,3 +12,4 @@ export * from "./season";
 export * from "./career";
 export * from "./transfers";
 export * from "./offseason";
+export * from "./subs";

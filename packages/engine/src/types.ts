@@ -90,6 +90,10 @@ export interface MatchInput {
   userSide?: Side | null;
   /** Keep the full event log. The hash is always computed. */
   logEvents?: boolean;
+  /** Substitutions made during the match. None means the starting XI plays all 90 minutes. */
+  subs?: import("./subs").Sub[];
+  /** Mentality or pressing changes made during the match. */
+  changes?: import("./subs").TacticChange[];
 }
 
 export interface MatchResult {

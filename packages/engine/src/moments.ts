@@ -137,7 +137,9 @@ function hashSetup(s: Omit<MomentSetup, "hash">): string {
   return (h >>> 0).toString(16).padStart(8, "0");
 }
 
-function xiOf(plan: MatchPlan, side: Side): Player[] {
+/** Who was on the pitch for this chance, which can differ from the starting XI after a substitution. */
+function xiOf(plan: MatchPlan, side: Side, arrival?: Arrival): Player[] {
+  if (arrival) return arrival.xi[side];
   return (side === "home" ? plan.home : plan.away).players.slice(0, 11);
 }
 
@@ -161,7 +163,7 @@ type Cover = keyof typeof COVER;
 /** Build and commit a key moment. Pure: the same plan and arrival always give the same setup. */
 export function buildFinalBall(plan: MatchPlan, arrival: Arrival): MomentSetup {
   const r = stream(plan.seed, "match", plan.id, "moment", arrival.index, "final_ball");
-  const xi = xiOf(plan, arrival.side);
+  const xi = xiOf(plan, arrival.side, arrival);
   // The creator on the ball is weighted by passing. Receivers are drawn by the same
   // finishing-weighted rule the engine uses for its own shooters, so a key moment
   // faces the same quality of finisher as a simulated one.
@@ -228,7 +230,7 @@ export function buildFinalBall(plan: MatchPlan, arrival: Arrival): MomentSetup {
 export function buildFinish(plan: MatchPlan, arrival: Arrival, carrierIdx: number, rawXg: number): MomentSetup {
   const xg = Math.min(0.85, rawXg);
   const r = stream(plan.seed, "match", plan.id, "moment", arrival.index, "finish", carrierIdx);
-  const xi = xiOf(plan, arrival.side);
+  const xi = xiOf(plan, arrival.side, arrival);
   const shooter = xi[carrierIdx]!;
   const leanRoll = r.weighted([0.35, 0.35, 0.3]);
   const lean = (["near", "far", "set"] as const)[leanRoll]!;
@@ -286,7 +288,7 @@ export function buildFinish(plan: MatchPlan, arrival: Arrival, carrierIdx: numbe
 /** Build and commit a Take-on: beat the defender, then shoot or lay it off. */
 export function buildTakeOn(plan: MatchPlan, arrival: Arrival): MomentSetup {
   const r = stream(plan.seed, "match", plan.id, "moment", arrival.index, "take_on");
-  const xi = xiOf(plan, arrival.side);
+  const xi = xiOf(plan, arrival.side, arrival);
   const attackers = xi.map((_, i) => i).filter((i) => xi[i]!.pos === "FW" || xi[i]!.pos === "MF");
   const carrierIdx = attackers[r.weighted(attackers.map((i) => xi[i]!.attrs.dribbling ** 2))]!;
   const carrier = xi[carrierIdx]!;
@@ -340,7 +342,7 @@ export function buildTakeOn(plan: MatchPlan, arrival: Arrival): MomentSetup {
 /** Build and commit a Penalty: placement against the keeper's scouted tendencies. */
 export function buildPenalty(plan: MatchPlan, arrival: Arrival): MomentSetup {
   const r = stream(plan.seed, "match", plan.id, "moment", arrival.index, "penalty");
-  const xi = xiOf(plan, arrival.side);
+  const xi = xiOf(plan, arrival.side, arrival);
   const taker = xi[arrival.shooter]!;
   const w = [0.2 + 0.5 * r.next(), 0.05 + 0.15 * r.next(), 0.2 + 0.5 * r.next()];
   const total = w[0]! + w[1]! + w[2]!;
@@ -489,8 +491,8 @@ export function resolveMoment(setup: MomentSetup, optionId: string, tap: Tap | n
  * It only decides who executes a moment, never any odds. Closeness uses the
  * auto scoreline, so every setup can be committed before kickoff.
  */
-export function selectMoments(plan: MatchPlan, userSide: Side, count: number): Set<number> {
-  return pickMoments(plan, userSide, count, true);
+export function selectMoments(plan: MatchPlan, userSide: Side, count: number, after = -1): Set<number> {
+  return pickMoments(plan, userSide, count, true, after);
 }
 
 /**
@@ -498,16 +500,17 @@ export function selectMoments(plan: MatchPlan, userSide: Side, count: number): S
  * clock and the score, never at whether the engine's own roll let a shot through, so picking a
  * chance cannot favor either result.
  */
-export function selectDefenseMoments(plan: MatchPlan, userSide: Side, count: number): Set<number> {
-  return pickMoments(plan, userSide === "home" ? "away" : "home", count, false);
+export function selectDefenseMoments(plan: MatchPlan, userSide: Side, count: number, after = -1): Set<number> {
+  return pickMoments(plan, userSide === "home" ? "away" : "home", count, false, after);
 }
 
-function pickMoments(plan: MatchPlan, side: Side, count: number, shotBump: boolean): Set<number> {
+/** `after` leaves out chances at or before that minute, for a match that is already under way. */
+function pickMoments(plan: MatchPlan, side: Side, count: number, shotBump: boolean, after = -1): Set<number> {
   const userSide = side;
   const score = { home: 0, away: 0 };
   const scored: { index: number; value: number; half: 0 | 1 }[] = [];
   for (const a of plan.arrivals) {
-    if (a.side === side) {
+    if (a.side === side && a.minute > after) {
       const diff = score[userSide] - score[userSide === "home" ? "away" : "home"];
       const value = (a.xg + (shotBump && a.shotAway ? 0.02 : 0)) ** 1.5 * (0.7 + 0.6 * (a.minute / 90)) * (1 / (1 + 0.5 * Math.abs(diff)));
       scored.push({ index: a.index, value, half: a.minute < 45 ? 0 : 1 });
@@ -608,13 +611,13 @@ export function buildDefenseMoment(plan: MatchPlan, arrival: Arrival): MomentSet
 /** Average comfort multiplier across a typical squad. Dividing by it keeps comfort from being a free edge when defending. */
 const COMFORT_NORM = 1.03;
 
-const userXi = (plan: MatchPlan, arrival: Arrival) => xiOf(plan, arrival.side === "home" ? "away" : "home");
+const userXi = (plan: MatchPlan, arrival: Arrival) => xiOf(plan, arrival.side === "home" ? "away" : "home", arrival);
 const keeperIdx = (xi: Player[]) => Math.max(0, xi.findIndex((p) => p.pos === "GK"));
 
 /** Stop the run: the rival is through on you and has not shot yet. */
 export function buildStopRun(plan: MatchPlan, arrival: Arrival): MomentSetup {
   const r = stream(plan.seed, "match", plan.id, "moment", arrival.index, "stop_run");
-  const att = xiOf(plan, arrival.side);
+  const att = xiOf(plan, arrival.side, arrival);
   const mine = userXi(plan, arrival);
   const attacker = att[arrival.shooter]!;
   const pool = mine.map((_, i) => i).filter((i) => mine[i]!.pos === "DF" || mine[i]!.pos === "MF");
@@ -672,7 +675,7 @@ export function buildStopRun(plan: MatchPlan, arrival: Arrival): MomentSetup {
 export function buildSave(plan: MatchPlan, arrival: Arrival, shooterIdx: number, rawXg: number): MomentSetup {
   const xg = Math.min(0.85, rawXg);
   const r = stream(plan.seed, "match", plan.id, "moment", arrival.index, "save", shooterIdx);
-  const att = xiOf(plan, arrival.side);
+  const att = xiOf(plan, arrival.side, arrival);
   const mine = userXi(plan, arrival);
   const shooter = att[shooterIdx]!;
   const gkI = keeperIdx(mine);
@@ -727,7 +730,7 @@ export function buildSave(plan: MatchPlan, arrival: Arrival, shooterIdx: number,
 /** Penalty against you: guess the dive against the taker's scouted habits. */
 export function buildPenaltySave(plan: MatchPlan, arrival: Arrival): MomentSetup {
   const r = stream(plan.seed, "match", plan.id, "moment", arrival.index, "penalty_save");
-  const att = xiOf(plan, arrival.side);
+  const att = xiOf(plan, arrival.side, arrival);
   const mine = userXi(plan, arrival);
   const taker = att[arrival.shooter]!;
   const keeper = mine[keeperIdx(mine)]!;

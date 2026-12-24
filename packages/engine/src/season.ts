@@ -2,6 +2,7 @@ import { fixtures } from "./league";
 import { planMatch, type MatchPlan } from "./match";
 import { autoLineup, lineupTeam, overall } from "./ratings";
 import { stream, type Rng } from "./rng";
+import { minutesPlayed } from "./subs";
 import {
   TIERS, TIER_NAMES, WEEKS, clamp, seasonKey, teamById, userTeam, userTier,
   type BudgetKey, type Intensity, type NewsItem, type SeasonState, type TrainingFocus, type UserMatch,
@@ -158,8 +159,7 @@ export function matchRatings(plan: MatchPlan, goals: { side: Side; playerId: str
   const shotsBy = new Map<string, number>();
   for (const a of plan.arrivals) {
     if (!a.shotAway) continue;
-    const xi = (a.side === "home" ? plan.home : plan.away).players;
-    const id = xi[a.shooter]!.id;
+    const id = a.xi[a.side][a.shooter]!.id;
     shotsBy.set(id, (shotsBy.get(id) ?? 0) + 1);
   }
   for (const side of ["home", "away"] as const) {
@@ -168,7 +168,8 @@ export function matchRatings(plan: MatchPlan, goals: { side: Side; playerId: str
     const theirs = score[side === "home" ? "away" : "home"];
     const result = mine > theirs ? 0.5 : mine < theirs ? -0.4 : 0;
     const conceded = theirs;
-    for (const p of team.players.slice(0, 11)) {
+    const onPitch = participants(plan, side);
+    for (const p of onPitch) {
       const goalsBy = goals.filter((g) => g.playerId === p.id).length;
       let r = 6.2 + result + 0.9 * goalsBy + 0.08 * (shotsBy.get(p.id) ?? 0) + rng.normal() * 0.35;
       if (p.pos === "GK" || p.pos === "DF") r += conceded === 0 ? 0.5 : -0.25 * Math.min(3, conceded);
@@ -176,6 +177,13 @@ export function matchRatings(plan: MatchPlan, goals: { side: Side; playerId: str
     }
   }
   return out;
+}
+
+/** Everyone who got on the pitch: the starting XI, then anyone who came on. */
+function participants(plan: MatchPlan, side: Side): Player[] {
+  const team = side === "home" ? plan.home : plan.away;
+  const ids = new Set(plan.subs.filter((s) => s.side === side).map((s) => s.in));
+  return team.players.slice(0, 11).concat(team.players.slice(11).filter((p) => ids.has(p.id)));
 }
 
 function afterMatch(s: SeasonState, plan: MatchPlan, goals: { side: Side; playerId: string }[], news: NewsItem[]) {
@@ -191,16 +199,19 @@ function afterMatch(s: SeasonState, plan: MatchPlan, goals: { side: Side; player
     const intensity = isUser ? INTENSITY[s.training.intensity] : INTENSITY.normal;
     const medical = isUser ? s.club.facilities.medical : 1;
     const press = (team.tactics?.press ?? 1) === 2 ? 4 : 0;
-    const xiIds = new Set((side === "home" ? plan.home : plan.away).players.slice(0, 11).map((p) => p.id));
+    const minutes = minutesPlayed((side === "home" ? plan.home : plan.away).players.slice(0, 11), plan.subs, side);
     for (const p of team.players) {
       const scored = goals.filter((g) => g.playerId === p.id).length;
       if (scored > 0) p.goals = (p.goals ?? 0) + scored;
-      if (!xiIds.has(p.id)) continue;
+      const played = minutes.get(p.id) ?? 0;
+      if (played <= 0) continue;
       p.apps = (p.apps ?? 0) + 1;
-      p.condition = clamp((p.condition ?? 100) - (18 + 0.5 * (20 - p.attrs.stamina) + press), 15, 100);
+      // A full 90 costs what it always did. Fewer minutes cost proportionally less, so a sub is also a way to rest a tired player.
+      p.condition = clamp((p.condition ?? 100) - (played / 90) * (18 + 0.5 * (20 - p.attrs.stamina) + press), 15, 100);
       p.morale = clamp((p.morale ?? 50) + moraleShift, 0, 100);
       p.form = Math.round((0.8 * (p.form ?? 6) + 0.2 * (ratings.get(p.id) ?? 6)) * 100) / 100;
-      const risk = 0.015 * intensity.injury * injuryMult(medical) * (1 + (100 - (p.condition ?? 100)) / 50);
+      // Exposure follows minutes on the pitch, so coming off early is also a way to protect a tired player.
+      const risk = (played / 90) * 0.015 * intensity.injury * injuryMult(medical) * (1 + (100 - (p.condition ?? 100)) / 50);
       if (rng.next() < risk) {
         p.injuredWeeks = Math.max(1, Math.round((1 + Math.floor(5 * rng.next() ** 2)) * injuryMult(medical)));
         if (isUser) news.push({ year: s.year, week: s.week, kind: "injury", text: `${p.name} (${p.pos}) is injured and will miss ${p.injuredWeeks} week${p.injuredWeeks === 1 ? "" : "s"}.` });
@@ -283,13 +294,13 @@ export function finishWeek(prev: SeasonState, played?: UserMatch): SeasonState {
     } else {
       const input = isUser ? userMatchInput(s)! : { id: `y${s.year}w${s.week}-${f.home}-${f.away}`, seed: seasonKey(s), home: ordered(s, teamById(s, f.home)), away: ordered(s, teamById(s, f.away)) };
       plan = planMatch(input);
-      goals = plan.arrivals.filter((a) => a.autoGoal).map((a) => ({ side: a.side, playerId: (a.side === "home" ? plan.home : plan.away).players[a.shooter]!.id }));
+      goals = plan.arrivals.filter((a) => a.autoGoal).map((a) => ({ side: a.side, playerId: a.xi[a.side][a.shooter]!.id }));
     }
     const hg = goals.filter((g) => g.side === "home").length;
     const ag = goals.filter((g) => g.side === "away").length;
     s.results.push({ tier: f.tier, round, home: f.home, away: f.away, homeGoals: hg, awayGoals: ag, xgHome: plan.xg.home, xgAway: plan.xg.away, userPlayed: isUser });
     afterMatch(s, plan, goals, news);
-    for (const p of plan.home.players.slice(0, 11).concat(plan.away.players.slice(0, 11))) playedIds.add(p.id);
+    for (const p of participants(plan, "home").concat(participants(plan, "away"))) playedIds.add(p.id);
     if (isUser) {
       news.unshift({ year: s.year, week: round, kind: "result", text: `${nameOf(f.home)} ${hg}-${ag} ${nameOf(f.away)}` });
       const home = f.home === s.userTeamId;

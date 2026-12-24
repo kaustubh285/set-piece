@@ -1,7 +1,8 @@
 import { contestOdds, logit, sigmoid } from "./contest";
 import { fatigueFactor, finishingOf, teamRatings, type TeamRatings } from "./ratings";
 import { stream } from "./rng";
-import type { EventKind, MatchEvent, MatchInput, MatchResult, Side, Team } from "./types";
+import { benchOf, subProblem, swapped, type Sub, type TacticChange } from "./subs";
+import type { EventKind, MatchEvent, MatchInput, MatchResult, Player, Side, Team } from "./types";
 
 // Tunable constants. Calibrated by the harness against real results.
 export const TUNING = {
@@ -63,6 +64,8 @@ export interface Arrival {
   penalty: boolean;
   /** Keeper rating and fatigue factor, for re-pricing chances in a key moment. */
   finishAdj: { keeper: number; fatigue: number };
+  /** Who was on the pitch for each side when this happened. `shooter` indexes into the attacking side's list. */
+  xi: Record<Side, Player[]>;
 }
 
 export interface MatchPlan extends MatchResult {
@@ -71,6 +74,10 @@ export interface MatchPlan extends MatchResult {
   away: Team;
   id: string;
   seed: string;
+  /** The substitutions that were made, in order. Ones that broke a rule are left out. */
+  subs: Sub[];
+  /** The tactical changes that were made, in order. */
+  changes: TacticChange[];
 }
 
 /** Price a chance in log space around its xG, with finisher and keeper quality shifting the odds. */
@@ -87,6 +94,34 @@ export function planMatch(input: MatchInput): MatchPlan {
 
   const ratings: Record<Side, TeamRatings> = { home: teamRatings(home), away: teamRatings(away) };
   const teams: Record<Side, Team> = { home, away };
+  // Substitutions. Nothing here draws from a random stream, so the match up to a sub is exactly the match without it.
+  const pendingSubs = [...(input.subs ?? [])].sort((a, b) => a.minute - b.minute);
+  const pendingTactics = [...(input.changes ?? [])].sort((a, b) => a.minute - b.minute);
+  const madeSubs: Sub[] = [];
+  const madeChanges: TacticChange[] = [];
+  const entered: Record<Side, Map<string, number>> = { home: new Map(), away: new Map() };
+  // Pressing burns stamina only while it is on, so the cost is added up in stretches, not applied back to kick-off.
+  const stretches: Record<Side, { from: number; press: number }[]> = {
+    home: [{ from: 0, press: home.tactics?.press ?? 1 }],
+    away: [{ from: 0, press: away.tactics?.press ?? 1 }],
+  };
+  const legs = (side: Side, p: Player, at: number) => {
+    const from = entered[side].get(p.id) ?? 0;
+    let load = 0;
+    stretches[side].forEach((s, j) => {
+      const end = stretches[side][j + 1]?.from ?? at;
+      const overlap = Math.min(end, at) - Math.max(s.from, from);
+      if (overlap > 0) load += overlap * (1 - (p.attrs.stamina - 2.5 * (s.press - 1)) / 22);
+    });
+    return 1 - (0.12 / 90) * load;
+  };
+  const changed = (side: Side) => madeSubs.some((s) => s.side === side) || madeChanges.some((c) => c.side === side);
+  const fatigue = (side: Side, at: number) => {
+    // With nothing changed this is the original curve, to the last digit.
+    if (!changed(side)) return fatigueFactor(ratings[side].stamina, at);
+    const xi = teams[side].players.slice(0, 11);
+    return xi.reduce((n, p) => n + legs(side, p, at), 0) / xi.length;
+  };
   const score: Record<Side, number> = { home: 0, away: 0 };
   const shots: Record<Side, number> = { home: 0, away: 0 };
   const xg: Record<Side, number> = { home: 0, away: 0 };
@@ -104,12 +139,34 @@ export function planMatch(input: MatchInput): MatchPlan {
   let band = 0;
 
   while (minute < 90) {
+    while (pendingSubs.length > 0 && pendingSubs[0]!.minute <= minute) {
+      const sub = pendingSubs.shift()!;
+      const team = teams[sub.side];
+      const xi = team.players.slice(0, 11);
+      const bench = benchOf(input[sub.side === "home" ? "home" : "away"]);
+      const done = madeSubs.filter((m) => m.side === sub.side).length;
+      const incoming = bench.find((p) => p.id === sub.in);
+      if (!incoming || subProblem(xi, bench.filter((p) => !xi.some((x) => x.id === p.id)), done, sub.out, sub.in)) continue;
+      const nextXi = swapped(xi, sub.out, incoming);
+      const rest = team.players.filter((p) => !nextXi.some((x) => x.id === p.id));
+      teams[sub.side] = { ...team, players: [...nextXi, ...rest] };
+      ratings[sub.side] = teamRatings(teams[sub.side]);
+      entered[sub.side].set(sub.in, minute);
+      madeSubs.push({ ...sub, minute });
+    }
+    while (pendingTactics.length > 0 && pendingTactics[0]!.minute <= minute) {
+      const c = pendingTactics.shift()!;
+      teams[c.side] = { ...teams[c.side], tactics: { ...c.tactics } };
+      ratings[c.side] = teamRatings(teams[c.side]);
+      stretches[c.side].push({ from: minute, press: c.tactics.press });
+      madeChanges.push({ ...c, minute });
+    }
     const att = side;
     const def = other(side);
     const ra = ratings[att];
     const rd = ratings[def];
-    const fa = fatigueFactor(ra.stamina, minute);
-    const fd = fatigueFactor(rd.stamina, minute);
+    const fa = fatigue(att, minute);
+    const fd = fatigue(def, minute);
     const bonus = att === "home" ? TUNING.homeBonus : 0;
 
     if (band < 3) {
@@ -177,6 +234,7 @@ export function planMatch(input: MatchInput): MatchPlan {
       autoGoal,
       penalty,
       finishAdj: { keeper: rd.keeper, fatigue: fa },
+      xi: { home: teams.home.players.slice(0, 11), away: teams.away.players.slice(0, 11) },
     });
 
     if (!shotAway) {
@@ -204,6 +262,8 @@ export function planMatch(input: MatchInput): MatchPlan {
     away,
     id,
     seed,
+    subs: madeSubs,
+    changes: madeChanges,
   };
 }
 

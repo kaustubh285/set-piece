@@ -1,7 +1,7 @@
 import { MantineProvider } from "@mantine/core";
 import { expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
-import { DEFAULT_SETTINGS, resolveMoment, buildFinish,
+import { DEFAULT_SETTINGS, benchOf, resolveMoment, buildFinish,
   buildSave, buildScript, createSeason, finishWeek, generateLeague, planMatch, quickWeek, userMatchInput, withTiming, type SeasonState } from "@lets-fm/engine";
 import { App } from "../src/App";
 import { Hub } from "../src/Hub";
@@ -10,6 +10,7 @@ import { MatchScreen } from "../src/MatchScreen";
 import { MomentView, RollPanel } from "../src/MomentView";
 import { Onboarding } from "../src/Onboarding";
 import { Report } from "../src/Report";
+import { currentXi } from "../src/SubPanel";
 import { SquadView } from "../src/SquadView";
 import { TableView } from "../src/TableView";
 import { loadSeason, loadSettings } from "../src/storage";
@@ -129,7 +130,7 @@ test("the report renders goals, ratings, moments and the log, and the week then 
   const plan = planMatch(input);
   const script = buildScript(plan, input.userSide, DEFAULT_SETTINGS);
   const goals = script.items.flatMap((i) => (i.t === "line" && i.goal ? [i.goal] : []));
-  const html = wrap(<Report summary={{ plan, userSide: input.userSide, goals, moments: [], autoScore: { home: plan.homeGoals, away: plan.awayGoals }, momentCount: 5 }} season={s} onContinue={noop} />);
+  const html = wrap(<Report summary={{ plan, userSide: input.userSide, goals, moments: [], autoScore: { home: plan.homeGoals, away: plan.awayGoals }, momentCount: 5, subs: plan.subs, changes: plan.changes }} season={s} onContinue={noop} />);
   expect(html).toContain("Every goal, explained");
   expect(html).toContain("Player ratings");
   expect(html).toContain("Match log");
@@ -219,4 +220,23 @@ test("the off-season shows a checklist with progress and an open items count", (
   expect(has(html, "Before the new season")).toBe(true);
   expect(has(html, "settled")).toBe(true);
   expect(has(html, "Transfer window")).toBe(true);
+});
+
+test("the report lists the changes the manager made, and the sub panel renders", () => {
+  const s = createSeason("ux3");
+  const input = userMatchInput(s)!;
+  const mine = input.userSide === "home" ? input.home : input.away;
+  const out = mine.players.slice(0, 11).find((p) => p.pos === "MF")!;
+  const inn = benchOf(mine).find((p) => p.pos === "MF")!;
+  const plan = planMatch({ ...input, subs: [{ side: input.userSide, minute: 62, out: out.id, in: inn.id }], changes: [{ side: input.userSide, minute: 70, tactics: { mentality: 1, press: 2 } }] });
+  expect(plan.subs.length).toBe(1);
+  const html = wrap(<Report summary={{ plan, userSide: input.userSide, goals: [], moments: [], autoScore: { home: plan.homeGoals, away: plan.awayGoals }, momentCount: 5, subs: plan.subs, changes: plan.changes }} season={s} onContinue={noop} />);
+  expect(has(html, "Your changes")).toBe(true);
+  expect(has(html, `${inn.name} on for ${out.name}`)).toBe(true);
+  expect(has(html, "Attacking, high press")).toBe(true);
+  // The panel itself lives in a portal, so test what it is built from.
+  const now = currentXi(mine, plan.subs, input.userSide);
+  expect(now.xi.some((p) => p.id === inn.id)).toBe(true);
+  expect(now.xi.some((p) => p.id === out.id)).toBe(false);
+  expect(now.entered.get(inn.id)).toBe(plan.subs[0]!.minute);
 });

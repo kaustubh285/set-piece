@@ -14,6 +14,7 @@ export function Report({ summary, season, onContinue }: { summary: MatchSummary;
   const luck = (side: "home" | "away") => score[side] - plan.xg[side];
   const ratings = weekRatings(season, plan, goals.map((g) => ({ side: g.side, playerId: g.playerId })));
   const myXi = (userSide === "home" ? plan.home : plan.away).players.slice(0, 11);
+  const myBench = (userSide === "home" ? plan.home : plan.away).players.slice(11);
   useSpace(onContinue, true, 500);
   const best = [...myXi].sort((a, b) => (ratings.get(b.id) ?? 0) - (ratings.get(a.id) ?? 0))[0];
 
@@ -27,6 +28,21 @@ export function Report({ summary, season, onContinue }: { summary: MatchSummary;
             <Text c="dimmed">{plan.home.name} v {plan.away.name}</Text>
           </Stack>
         </Card>
+
+        {(summary.subs.some((s) => s.side === userSide) || summary.changes.some((c) => c.side === userSide)) && (
+          <Card withBorder padding="md">
+            <Title order={4} mb="xs">Your changes</Title>
+            <Stack gap={2}>
+              {summary.subs.filter((s) => s.side === userSide).map((s, i) => (
+                <Text key={i} size="sm">{clock(s.minute)} {myBench.find((p) => p.id === s.in)?.name} on for {myXi.find((p) => p.id === s.out)?.name}</Text>
+              ))}
+              {summary.changes.filter((c) => c.side === userSide).map((c, i) => (
+                <Text key={`c${i}`} size="sm">{clock(c.minute)} {["Defensive", "Balanced", "Attacking"][c.tactics.mentality + 1]}, {["low", "medium", "high"][c.tactics.press]} press</Text>
+              ))}
+            </Stack>
+            <Text size="xs" c="dimmed" mt="xs">Players who came off played fewer minutes, so they tire less and carry less injury risk. Late changes move the odds only a little.</Text>
+          </Card>
+        )}
 
         <Card withBorder padding="md">
           <Title order={4} mb="xs">Chance quality</Title>

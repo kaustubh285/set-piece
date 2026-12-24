@@ -34,16 +34,16 @@ export interface Script {
 
 export const clock = (minute: number) => `${Math.min(90, Math.max(1, Math.ceil(minute)))}'`;
 
-function names(plan: MatchPlan, side: Side) {
+function names(plan: MatchPlan, side: Side, a?: Arrival) {
   const team = side === "home" ? plan.home : plan.away;
   const rival = side === "home" ? plan.away : plan.home;
-  return { team: team.name, rival: rival.name, xi: team.players.slice(0, 11) };
+  return { team: team.name, rival: rival.name, xi: a ? a.xi[side] : team.players.slice(0, 11) };
 }
 
 /** Lines and goal card for an arrival played on the auto policy. */
 export function autoArrivalItems(plan: MatchPlan, a: Arrival, userSide: Side): ScriptItem[] {
   const r = stream(plan.seed, "match", plan.id, "commentary", a.index);
-  const { team, rival, xi } = names(plan, a.side);
+  const { team, rival, xi } = names(plan, a.side, a);
   const player = xi[a.shooter]!.name;
   const vars = { player, team, rival, side: ["left", "left", "middle", "right", "right"][a.channel]! };
   const mine = a.side === userSide;
@@ -74,21 +74,33 @@ export function autoArrivalItems(plan: MatchPlan, a: Arrival, userSide: Side): S
   return [{ t: "line", minute: a.minute, text: say(kind, r, vars), tone: "chance" }];
 }
 
-/** Build the whole feed. Every arrival is rolled already, so this is pure and the score never matters. */
-export function buildScript(plan: MatchPlan, userSide: Side, settings: Settings): Script {
-  const picked = selectMoments(plan, userSide, settings.momentCount);
-  const pickedDef = selectDefenseMoments(plan, userSide, settings.defenseCount ?? 0);
+/** Where a match under way picks up: the last minute already shown, and how many key moments have been used. */
+export interface Resume {
+  minute: number;
+  moments: number;
+  defense: number;
+}
+
+/**
+ * Build the feed. Every arrival is rolled already, so this is pure and the score never matters.
+ * With `from`, only what happens after that minute is built, with the key moments that are left.
+ */
+export function buildScript(plan: MatchPlan, userSide: Side, settings: Settings, from?: Resume): Script {
+  const after = from?.minute ?? -1;
+  const picked = selectMoments(plan, userSide, Math.max(0, settings.momentCount - (from?.moments ?? 0)), after);
+  const pickedDef = selectDefenseMoments(plan, userSide, Math.max(0, (settings.defenseCount ?? 0) - (from?.defense ?? 0)), after);
   const items: ScriptItem[] = [];
   const r = stream(plan.seed, "match", plan.id, "commentary", "feed");
-  let halfShown = false;
+  let halfShown = after >= 45;
   const userTeam = userSide === "home" ? plan.home : plan.away;
   const rivalTeam = userSide === "home" ? plan.away : plan.home;
 
-  items.push({ t: "line", minute: 0, text: say("kickoff", r, { team: plan.home.name, rival: plan.away.name }), tone: "whistle" });
+  if (!from) items.push({ t: "line", minute: 0, text: say("kickoff", r, { team: plan.home.name, rival: plan.away.name }), tone: "whistle" });
 
   // Sprinkle build-up lines before final-third and tackle events, but keep the feed to about 20 to 30 lines.
   let lastBuild = -10;
   for (const e of plan.events) {
+    if (e.minute <= after) continue;
     if (!halfShown && e.minute >= 45) {
       items.push({ t: "halftime" });
       halfShown = true;
@@ -150,7 +162,7 @@ export function momentOutcomeItems(plan: MatchPlan, setup: MomentSetup, result: 
   const { team, rival } = names(plan, setup.side);
   const vars = { player: setup.carrierName, team, rival, side: "middle" };
   const tail = [result.reason, ...result.reveal].join(" ");
-  const xi = (setup.side === "home" ? plan.home : plan.away).players;
+  const xi = plan.arrivals[setup.arrivalIndex]!.xi[setup.side];
   if (isDefensive(setup.kind)) {
     if (setup.kind === "stop_run") {
       const text = say(result.success ? "stopRunWin" : "stopRunLose", r, vars);

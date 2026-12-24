@@ -12,6 +12,11 @@ import {
   type GoalCard,
   type MatchInput,
   type MatchPlan,
+  type Sub,
+  type TacticChange,
+  type Tactics,
+  DEFAULT_TACTICS,
+  MAX_SUBS,
   type MomentResult,
   type MomentSetup,
   type ScriptItem,
@@ -21,6 +26,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSpace } from "./keys";
 import { MomentView } from "./MomentView";
+import { SubPanel } from "./SubPanel";
 
 export interface MomentLogEntry {
   minute: number;
@@ -42,6 +48,8 @@ export interface MatchSummary {
   /** What the match would have finished on if every moment had been left to the engine. */
   autoScore: { home: number; away: number };
   momentCount: number;
+  subs: Sub[];
+  changes: TacticChange[];
 }
 
 const SPEED_MS = { slow: 2200, normal: 1100, fast: 350 } as const;
@@ -51,10 +59,15 @@ const toneColor: Record<string, string> = { goal: "green", rival: "red", chance:
 
 export function MatchScreen({ input, userSide, settings, onFinish }: { input: MatchInput; userSide: Side; settings: Settings; onFinish: (s: MatchSummary) => void }) {
   const isMobile = useMediaQuery("(max-width: 48em)");
-  const { plan, script } = useMemo(() => {
+  // The plan and script change when the manager makes a substitution or a tactical change, from that minute on.
+  const [live, setLive] = useState(() => {
     const plan = planMatch({ ...input, userSide, logEvents: true });
     return { plan, script: buildScript(plan, userSide, settings) };
-  }, [input, userSide, settings]);
+  });
+  const { plan, script } = live;
+  const [subs, setSubs] = useState<Sub[]>([]);
+  const [changes, setChanges] = useState<TacticChange[]>([]);
+  const [subOpen, setSubOpen] = useState(false);
 
   const [cursor, setCursor] = useState(0);
   const [feed, setFeed] = useState<ScriptItem[]>([]);
@@ -70,7 +83,14 @@ export function MatchScreen({ input, userSide, settings, onFinish }: { input: Ma
   const score = { home: goals.filter((g) => g.side === "home").length, away: goals.filter((g) => g.side === "away").length };
   const lastLine = [...feed].reverse().find((i) => i.t === "line");
   const minute = lastLine && lastLine.t === "line" ? lastLine.minute : 0;
-  const paused = pending !== null || halftime || done;
+  const paused = pending !== null || halftime || done || subOpen;
+  const userTeamNow = userSide === "home" ? input.home : input.away;
+  const tacticsNow: Tactics = changes.filter((c) => c.side === userSide).at(-1)?.tactics ?? userTeamNow.tactics ?? DEFAULT_TACTICS;
+  const subsLeft = MAX_SUBS - subs.filter((s) => s.side === userSide).length;
+  const canChange = pending === null && !done;
+  // Once half-time has been shown the clock is at least 45, even before the first second-half line appears.
+  const halfDone = script.items.slice(0, cursor).some((i) => i.t === "halftime");
+  const nowMinute = halfDone ? Math.max(45, minute) : minute;
 
   useEffect(() => {
     if (paused) return;
@@ -100,6 +120,34 @@ export function MatchScreen({ input, userSide, settings, onFinish }: { input: Ma
     feedEnd.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [feed.length]);
 
+  /** Re-plan from the minute on the screen. Everything already shown stays exactly as it was. */
+  function change(nextSubs: Sub[], nextChanges: TacticChange[]) {
+    const at = nowMinute;
+    const nextPlan = planMatch({ ...input, userSide, logEvents: true, subs: nextSubs, changes: nextChanges });
+    const shown = script.items.slice(0, cursor);
+    const moments = shown.filter((i) => i.t === "moment");
+    const rest = buildScript(nextPlan, userSide, settings, {
+      minute: at,
+      moments: moments.filter((i) => i.t === "moment" && i.setup.side === userSide).length,
+      defense: moments.filter((i) => i.t === "moment" && i.setup.side !== userSide).length,
+    });
+    setLive({ plan: nextPlan, script: { items: [...shown, ...rest.items], momentArrivals: [...script.momentArrivals.filter((a) => (script.items.slice(0, cursor).some((i) => i.t === "moment" && i.arrivalIndex === a))), ...rest.momentArrivals] } });
+    setSubs(nextSubs);
+    setChanges(nextChanges);
+  }
+  const note = (text: string) => setFeed((f) => [...f, { t: "line", minute: nowMinute, text, tone: "whistle" }]);
+  const nameOf = (id: string) => userTeamNow.players.find((p) => p.id === id)?.name ?? "";
+  const makeSub = (out: string, inn: string) => {
+    change([...subs, { side: userSide, minute: nowMinute, out, in: inn }], changes);
+    note(`Substitution for ${userTeamNow.name}: ${nameOf(inn)} on, ${nameOf(out)} off.`);
+  };
+  const changeTactics = (t: Tactics) => {
+    change(subs, [...changes, { side: userSide, minute: nowMinute, tactics: t }]);
+    note(`${userTeamNow.name} change their approach.`);
+  };
+
+  useHotkeys(canChange ? [["s", () => setSubOpen(true)]] : []);
+
   function onMomentDone(result: MomentResult) {
     if (!pending) return;
     const { setup } = pending;
@@ -124,10 +172,10 @@ export function MatchScreen({ input, userSide, settings, onFinish }: { input: Ma
     if (halftime) setHalftime(false);
     else if (done) finish();
     else if (!paused) setSkipping(true);
-  }, pending === null, 250);
+  }, pending === null && !subOpen, 250);
 
   function finish() {
-    onFinish({ plan, userSide, goals, moments, autoScore: { home: plan.homeGoals, away: plan.awayGoals }, momentCount: script.momentArrivals.length });
+    onFinish({ plan, userSide, goals, moments, autoScore: { home: plan.homeGoals, away: plan.awayGoals }, momentCount: script.momentArrivals.length, subs: plan.subs, changes: plan.changes });
   }
 
   return (
@@ -152,6 +200,7 @@ export function MatchScreen({ input, userSide, settings, onFinish }: { input: Ma
 
         <Group justify="space-between">
           <SegmentedControl size="xs" value={speed} onChange={(v) => setSpeed(v as Speed)} data={[{ label: "Slow", value: "slow" }, { label: "Normal", value: "normal" }, { label: "Fast", value: "fast" }]} />
+          <Button size="xs" variant="default" disabled={!canChange} onClick={() => setSubOpen(true)} rightSection={<Kbd size="xs" visibleFrom="sm">S</Kbd>}>Subs and tactics ({subsLeft} left)</Button>
           <Button size="xs" variant="default" disabled={paused} onClick={() => setSkipping(true)} rightSection={<Kbd size="xs" visibleFrom="sm">Space</Kbd>}>Skip to next moment</Button>
         </Group>
 
@@ -174,7 +223,8 @@ export function MatchScreen({ input, userSide, settings, onFinish }: { input: Ma
         {halftime && (
           <Card withBorder padding="md">
             <Group justify="space-between">
-              <Text>Half-time. Same plan for the second half.</Text>
+              <Text>Half-time. Change the plan, or play on as you are.</Text>
+              <Button variant="default" onClick={() => setSubOpen(true)} rightSection={<Kbd size="xs" visibleFrom="sm">S</Kbd>}>Subs and tactics</Button>
               <Button onClick={() => setHalftime(false)} rightSection={<Kbd visibleFrom="sm">Space</Kbd>}>Second half</Button>
             </Group>
           </Card>
@@ -184,6 +234,7 @@ export function MatchScreen({ input, userSide, settings, onFinish }: { input: Ma
         )}
       </Stack>
 
+      <SubPanel opened={subOpen} onClose={() => setSubOpen(false)} plan={plan} userSide={userSide} minute={nowMinute} subs={subs} changes={changes} tactics={tacticsNow} onSub={makeSub} onTactics={changeTactics} />
       <Modal opened={pending !== null} onClose={() => {}} fullScreen={isMobile ?? false} size="lg" withCloseButton={false} closeOnClickOutside={false} closeOnEscape={false} centered>
         {pending && <MomentView key={`${pending.setup.arrivalIndex}-${pending.setup.kind}`} setup={pending.setup} intro={pending.intro} homeName={plan.home.name} awayName={plan.away.name} onDone={onMomentDone} />}
       </Modal>

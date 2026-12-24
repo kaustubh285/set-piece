@@ -56,6 +56,7 @@ function Shortcuts({ opened, onClose }: { opened: boolean; onClose: () => void }
     ["Q", "Quick week: the engine plays the match"],
     ["1 to 9", "Jump to a tab. In a key moment they pick an option instead"],
     ["1 to 3", "Match speed, between key moments"],
+    ["S", "In a match: open substitutions and tactics (pauses the match)"],
     ["?", "Show this list"],
   ];
   return (
