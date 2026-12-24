@@ -3,7 +3,7 @@ import { finishingOf } from "./ratings";
 import { stream } from "./rng";
 import type { Player, Side } from "./types";
 
-export type MomentKind = "final_ball" | "finish";
+export type MomentKind = "final_ball" | "finish" | "take_on" | "penalty";
 export type Comfort = "comfortable" | "stretching" | "beyond";
 export type ChanceTier = "half" | "chance" | "good" | "big";
 
@@ -17,10 +17,10 @@ export interface Settings {
   /** Key moments per match. 2 to 3, 4 to 6 or 8 to 10 in the design doc. */
   momentCount: number;
   /** Timing tap per moment type. */
-  timing: { finish: boolean; final_ball: boolean };
+  timing: { finish: boolean; final_ball: boolean; take_on: boolean; penalty: boolean };
 }
 
-export const DEFAULT_SETTINGS: Settings = { momentCount: 5, timing: { finish: true, final_ball: false } };
+export const DEFAULT_SETTINGS: Settings = { momentCount: 5, timing: { finish: true, final_ball: false, take_on: false, penalty: true } };
 
 export interface ScenePlayer {
   id: string;
@@ -71,6 +71,10 @@ export interface MomentSetup {
   timing: { enabled: boolean; target: number; window: number };
   /** Finish only: keeper lean and whether the keeper is rushing out, revealed or not. */
   keeper?: { lean: "near" | "far" | "set"; rushing: boolean; revealed: boolean };
+  /** Take-on only: which way the defender is leaning, and whether you have read it. */
+  defender?: { lean: "inside" | "outside" | "set"; revealed: boolean };
+  /** Penalty only: the keeper's scouted tendencies (always shown) and the committed dive. */
+  penalty?: { tendency: { left: number; center: number; right: number }; dive: "left" | "center" | "right"; revealed: boolean };
   /** Hash of the setup, rolls included, taken before the screen gets it. */
   hash: string;
 }
@@ -252,6 +256,108 @@ export function buildFinish(plan: MatchPlan, arrival: Arrival, carrierIdx: numbe
   return { ...body, hash: hashSetup(body) };
 }
 
+
+/** Build and commit a Take-on: beat the defender, then shoot or lay it off. */
+export function buildTakeOn(plan: MatchPlan, arrival: Arrival): MomentSetup {
+  const r = stream(plan.seed, "match", plan.id, "moment", arrival.index, "take_on");
+  const xi = xiOf(plan, arrival.side);
+  const attackers = xi.map((_, i) => i).filter((i) => xi[i]!.pos === "FW" || xi[i]!.pos === "MF");
+  const carrierIdx = attackers[r.weighted(attackers.map((i) => xi[i]!.attrs.dribbling ** 2))]!;
+  const carrier = xi[carrierIdx]!;
+  // The lay-off goes to the arrival's own finisher, or the next best option if that is the carrier.
+  const supportIdx = arrival.shooter !== carrierIdx ? arrival.shooter : attackers.find((i) => i !== carrierIdx)!;
+  const support = xi[supportIdx]!;
+  const lean = (["inside", "outside", "set"] as const)[r.weighted([0.35, 0.35, 0.3])]!;
+  const revealed = reading(carrier) >= 6 + 9 * r.next();
+  const defs = [
+    { id: "inside", label: "Cut inside", detail: "Toward goal, into traffic", need: 12, mult: lean === "outside" ? 1.3 : lean === "inside" ? 0.7 : 1, exp: 1, xgMult: 1.3, hidden: lean === "outside" ? "the defender had shown him the inside" : lean === "inside" ? "the defender had shut the inside" : "the defender was square and flat-footed" },
+    { id: "outside", label: "Go outside", detail: "Round the full-back", need: 9, mult: lean === "inside" ? 1.3 : lean === "outside" ? 0.7 : 1, exp: 1, xgMult: 1.0, hidden: lean === "inside" ? "the defender had overcommitted inside" : lean === "outside" ? "the defender had shut the outside" : "the defender was square and flat-footed" },
+    { id: "feint", label: "Feint and burst", detail: "Sell it one way, go the other", need: 13, mult: lean === "set" ? 1.3 : 0.93, exp: 1.04, xgMult: 1.15, hidden: lean === "set" ? "the defender was flat-footed and bit on the feint" : "the defender stayed on his feet and did not bite" },
+    { id: "layoff", label: `Lay it off to ${support.name}`, detail: "Safe, but a worse chance", need: 6, mult: 1.1, exp: 1.1, xgMult: 0.8, hidden: "the defender never got near the pass" },
+  ] as const;
+  const options: MomentOption[] = defs.map((d) => {
+    const comfort = comfortOf(carrier.attrs.dribbling, d.need);
+    const cm = comfortMult[comfort];
+    const odds = clamp(arrival.getAwayOdds * d.mult * cm, 0.03, 0.95);
+    const expected = clamp(arrival.getAwayOdds * d.exp * cm, 0.03, 0.95);
+    const chanceXg = Math.min(0.85, arrival.xg * d.xgMult);
+    const next = d.id === "layoff" ? support : carrier;
+    return {
+      id: d.id,
+      label: d.label,
+      detail: d.detail,
+      comfort,
+      visible: true,
+      shownOdds: revealed ? odds : expected,
+      intentRevealed: revealed,
+      odds,
+      execRoll: r.next(),
+      xgMult: d.xgMult,
+      chanceXg,
+      shotOdds: goalOdds(chanceXg, finishingOf(next), arrival.finishAdj.keeper, arrival.finishAdj.fatigue),
+      target: d.id === "layoff" ? supportIdx : carrierIdx,
+      hidden: d.hidden,
+    };
+  });
+  const scene: ScenePlayer[] = [
+    { id: "carrier", name: carrier.name, role: "carrier", x: 50, y: 48 },
+    { id: "d", name: "Defender", role: "defender", x: 50, y: 38 },
+    { id: "gk", name: "Keeper", role: "keeper", x: 50, y: 4 },
+  ];
+  const timing = { enabled: false, target: 0.3 + 0.4 * r.next(), window: clamp((0.06 + 0.012 * carrier.attrs.composure) * arrival.finishAdj.fatigue, 0.08, 0.35) };
+  const body = { kind: "take_on" as const, arrivalIndex: arrival.index, minute: arrival.minute, side: arrival.side, carrier: carrierIdx, carrierName: carrier.name, xg: arrival.xg, scene, options, timing, defender: { lean, revealed } };
+  return { ...body, hash: hashSetup(body) };
+}
+
+/** Build and commit a Penalty: placement against the keeper's scouted tendencies. */
+export function buildPenalty(plan: MatchPlan, arrival: Arrival): MomentSetup {
+  const r = stream(plan.seed, "match", plan.id, "moment", arrival.index, "penalty");
+  const xi = xiOf(plan, arrival.side);
+  const taker = xi[arrival.shooter]!;
+  const w = [0.2 + 0.5 * r.next(), 0.05 + 0.15 * r.next(), 0.2 + 0.5 * r.next()];
+  const total = w[0]! + w[1]! + w[2]!;
+  const tendency = { left: w[0]! / total, center: w[1]! / total, right: w[2]! / total };
+  const dive = (["left", "center", "right"] as const)[r.weighted(w)]!;
+  const revealed = reading(taker) >= 8 + 8 * r.next();
+  const SAME = 0.6;
+  const OTHER = (3 - SAME) / 2; // equal weight over three guesses averages to the base price
+  const defs = [
+    { id: "left", label: "Place it left", detail: "Low to the corner", need: 9 },
+    { id: "center", label: "Power down the middle", detail: "Hit it and hope", need: 6 },
+    { id: "right", label: "Place it right", detail: "Low to the corner", need: 9 },
+  ] as const;
+  const options: MomentOption[] = defs.map((d) => {
+    const comfort = comfortOf(taker.attrs.composure, d.need);
+    const cm = comfortMult[comfort];
+    const p = tendency[d.id];
+    const odds = clamp(arrival.pGoal * (dive === d.id ? SAME : OTHER) * cm, 0.05, 0.97);
+    // The honest price before the dive is known: the tendency is the keeper's real dive distribution.
+    const expected = clamp(arrival.pGoal * (p * SAME + (1 - p) * OTHER) * cm, 0.05, 0.97);
+    return {
+      id: d.id,
+      label: d.label,
+      detail: d.detail,
+      comfort,
+      visible: true,
+      shownOdds: revealed ? odds : expected,
+      intentRevealed: revealed,
+      odds,
+      execRoll: r.next(),
+      xgMult: 1,
+      chanceXg: arrival.xg,
+      shotOdds: null,
+      hidden: dive === d.id ? "the keeper guessed right and dived that way" : dive === "center" ? "the keeper stayed in the middle" : `the keeper dived ${dive}`,
+    };
+  });
+  const scene: ScenePlayer[] = [
+    { id: "carrier", name: taker.name, role: "carrier", x: 50, y: 24 },
+    { id: "gk", name: "Keeper", role: "keeper", x: 50, y: 2 },
+  ];
+  const timing = { enabled: false, target: 0.3 + 0.4 * r.next(), window: clamp((0.06 + 0.012 * taker.attrs.composure) * arrival.finishAdj.fatigue * 0.95, 0.08, 0.35) };
+  const body = { kind: "penalty" as const, arrivalIndex: arrival.index, minute: arrival.minute, side: arrival.side, carrier: arrival.shooter, carrierName: taker.name, xg: arrival.xg, scene, options, timing, penalty: { tendency, dive, revealed } };
+  return { ...body, hash: hashSetup(body) };
+}
+
 /** Turn the timing bar on or off for a setup. The hash covers the committed rolls, not the setting. */
 export function withTiming(setup: MomentSetup, enabled: boolean): MomentSetup {
   return { ...setup, timing: { ...setup.timing, enabled } };
@@ -273,17 +379,19 @@ export function resolveMoment(setup: MomentSetup, optionId: string, tap: Tap | n
   const pct = `${Math.round(odds * 100)}%`;
   const tapNote = setup.timing.enabled && tap ? (tm > 1 ? " Perfect timing." : tm < 1 ? " The timing was off." : " Good timing.") : "";
 
-  if (setup.kind === "finish") {
+  if (setup.kind === "finish" || setup.kind === "penalty") {
     const reason = success
       ? `${opt.label} at ${pct}, and it goes in.${tapNote}`
       : `${opt.label} at ${pct}, and it does not go in.${tapNote}`;
-    return { success, chosen: opt.id, odds, roll: opt.execRoll, timingMult: tm, reason, reveal: [`Reveal: ${opt.hidden}.`, ...(setup.keeper ? [`Keeper lean: ${setup.keeper.lean}${setup.keeper.rushing ? ", rushing out" : ""}.`] : [])] };
+    const extra = setup.keeper ? [`Keeper lean: ${setup.keeper.lean}${setup.keeper.rushing ? ", rushing out" : ""}.`] : setup.penalty ? [`Keeper dived ${setup.penalty.dive}.`] : [];
+    return { success, chosen: opt.id, odds, roll: opt.execRoll, timingMult: tm, reason, reveal: [`Reveal: ${opt.hidden}.`, ...extra] };
   }
 
-  const others = setup.options.filter((o) => o.id !== opt.id && o.visible).map((o) => `${o.label}: ${o.hidden}`);
+  const others = setup.kind === "take_on" ? [] : setup.options.filter((o) => o.id !== opt.id && o.visible).map((o) => `${o.label}: ${o.hidden}`);
+  const takeOn = setup.kind === "take_on";
   const reason = success
-    ? `${opt.label} at ${pct}, and it arrives.${tapNote}`
-    : `${opt.label} at ${pct}, and it is cut out.${tapNote}`;
+    ? `${opt.label} at ${pct}, and ${takeOn ? "it works" : "it arrives"}.${tapNote}`
+    : `${opt.label} at ${pct}, and ${takeOn ? "the defender stops it" : "it is cut out"}.${tapNote}`;
   return {
     success,
     chosen: opt.id,
@@ -326,15 +434,19 @@ export function selectMoments(plan: MatchPlan, userSide: Side, count: number): S
   return picked;
 }
 
-/** Which kind of moment an arrival becomes. Arrivals with no shot can only be final balls. */
+/** Which kind of moment an arrival becomes. Penalties are always penalties, and arrivals with no shot cannot be finishes. */
 export function momentKindFor(plan: MatchPlan, arrival: Arrival): MomentKind {
-  if (!arrival.shotAway) return "final_ball";
+  if (arrival.penalty) return "penalty";
   const u = stream(plan.seed, "match", plan.id, "moment", arrival.index, "type").next();
-  return u < 0.6 ? "finish" : "final_ball";
+  if (!arrival.shotAway) return u < 0.5 ? "final_ball" : "take_on";
+  return u < 0.4 ? "finish" : u < 0.7 ? "final_ball" : "take_on";
 }
 
 export function buildMoment(plan: MatchPlan, arrival: Arrival): MomentSetup {
-  return momentKindFor(plan, arrival) === "finish"
-    ? buildFinish(plan, arrival, arrival.shooter, arrival.xg)
-    : buildFinalBall(plan, arrival);
+  switch (momentKindFor(plan, arrival)) {
+    case "penalty": return buildPenalty(plan, arrival);
+    case "finish": return buildFinish(plan, arrival, arrival.shooter, arrival.xg);
+    case "take_on": return buildTakeOn(plan, arrival);
+    default: return buildFinalBall(plan, arrival);
+  }
 }

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 const comfortColor = { comfortable: "green", stretching: "yellow", beyond: "red" } as const;
 const tierColor: Record<ChanceTier, string> = { half: "gray", chance: "blue", good: "yellow", big: "red" };
 const pct = (p: number) => `${Math.round(p * 100)}%`;
+export const KIND_LABEL = { finish: "Finish", final_ball: "Final ball", take_on: "Take-on", penalty: "Penalty" } as const;
 
 /** Top-down snapshot. Only what the player can see is drawn: hidden options are question marks and unrevealed intentions are neutral. */
 function Pitch({ setup, chosen }: { setup: MomentSetup; chosen: string | null }) {
@@ -19,6 +20,7 @@ function Pitch({ setup, chosen }: { setup: MomentSetup; chosen: string | null })
         <line x1="0" y1="0" x2="100" y2="0" />
       </g>
       <rect x="44" y="-3" width="12" height="3" fill="none" stroke="#fff" strokeWidth="0.6" />
+      {setup.kind === "penalty" && <circle cx="50" cy="24" r="0.7" fill="#fff" />}
       {setup.scene.map((p) => {
         const opt = p.optionId ? optionById.get(p.optionId) : undefined;
         if (p.role === "attacker" && opt && !opt.visible) {
@@ -121,7 +123,7 @@ function OptionButton({ opt, kind, timingOn, disabled, onPick }: { opt: MomentOp
             <Text size="xs" c="dimmed">{opt.detail}</Text>
           </Group>
           {opt.intentRevealed && <Text size="xs" c="teal" ta="left">Read: {opt.hidden}</Text>}
-          {kind === "final_ball" && (
+          {(kind === "final_ball" || kind === "take_on") && (
             <Text size="xs" ta="left">
               Leads to a <Text span fw={700} c={tierColor[chanceTier(opt.chanceXg)]}>{CHANCE_LABEL[chanceTier(opt.chanceXg)].toLowerCase()}</Text>
               {opt.shotOdds !== null && <> (about {pct(opt.shotOdds)} to score)</>}
@@ -131,7 +133,7 @@ function OptionButton({ opt, kind, timingOn, disabled, onPick }: { opt: MomentOp
         {!timingOn && opt.shownOdds !== null && (
           <Stack gap={0} align="flex-end">
             <Text fw={700} size="lg">{pct(opt.shownOdds)}{opt.intentRevealed ? "" : "*"}</Text>
-            {kind === "final_ball" && opt.shotOdds !== null && (
+            {(kind === "final_ball" || kind === "take_on") && opt.shotOdds !== null && (
               <Text size="xs" c="dimmed">goal about {pct(opt.shownOdds * opt.shotOdds)}</Text>
             )}
           </Stack>
@@ -153,14 +155,20 @@ export function MomentView({ setup, intro, homeName, awayName, onDone }: { setup
   return (
     <Stack gap="md">
       <Group justify="space-between">
-        <Badge size="lg" variant="filled">{setup.kind === "finish" ? "Finish" : "Final ball"}</Badge>
+        <Badge size="lg" variant="filled">{KIND_LABEL[setup.kind]}</Badge>
         <Text size="sm" c="dimmed">{Math.ceil(setup.minute)}' · {homeName} v {awayName}</Text>
       </Group>
       <Group gap="xs">
         <Badge color={tierColor[chanceTier(setup.xg)]} variant="light">{CHANCE_LABEL[chanceTier(setup.xg)]}</Badge>
-        <Text size="xs" c="dimmed">{setup.kind === "finish" ? "xG" : "If it arrives, up to"} {setup.xg.toFixed(2)} {setup.kind === "finish" ? "" : "xG"}</Text>
+        <Text size="xs" c="dimmed">{setup.kind === "finish" || setup.kind === "penalty" ? "xG" : "If it works, up to"} {setup.xg.toFixed(2)} {setup.kind === "finish" || setup.kind === "penalty" ? "" : "xG"}</Text>
       </Group>
       <Text fw={600}>{intro}</Text>
+      {setup.penalty && (
+        <Text size="sm" c="dimmed">
+          Scouting on the keeper: dives left {pct(setup.penalty.tendency.left)}, stays central {pct(setup.penalty.tendency.center)}, dives right {pct(setup.penalty.tendency.right)} of the time.
+          {setup.penalty.revealed ? ` Your taker has read it: the keeper goes ${setup.penalty.dive}.` : ""}
+        </Text>
+      )}
       <Pitch setup={setup} chosen={chosen} />
 
       {!result && !chosen && (
@@ -168,7 +176,7 @@ export function MomentView({ setup, intro, homeName, awayName, onDone }: { setup
           {setup.options.map((o) => (
             <OptionButton key={o.id} opt={o} kind={setup.kind} timingOn={setup.timing.enabled} disabled={false} onPick={() => pick(o.id)} />
           ))}
-          {anyGuess && !setup.timing.enabled && <Text size="xs" c="dimmed">* Odds are an average: your player has not read what the opponent intends.{setup.kind === "final_ball" ? " The goal figure is the pass odds times a rough price of the shot that follows." : ""}</Text>}
+          {anyGuess && !setup.timing.enabled && <Text size="xs" c="dimmed">* Odds are an average: your player has not read what the opponent intends.{setup.kind === "final_ball" || setup.kind === "take_on" ? " The goal figure is the odds of this move times a rough price of the shot that follows." : ""}</Text>}
         </Stack>
       )}
 

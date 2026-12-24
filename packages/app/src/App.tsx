@@ -1,8 +1,10 @@
-import { Button, Card, Container, Group, SegmentedControl, Stack, Switch, Text, TextInput, Title } from "@mantine/core";
-import { DEFAULT_SETTINGS, type Settings } from "@lets-fm/engine";
-import { useState } from "react";
+import { Button, Card, Container, Stack, Text, TextInput, Title } from "@mantine/core";
+import { createSeason, finishWeek, userMatchInput, type MatchInput, type SeasonState, type Side } from "@lets-fm/engine";
+import { useEffect, useState } from "react";
+import { Hub } from "./Hub";
 import { MatchScreen, type MatchSummary } from "./MatchScreen";
 import { Report } from "./Report";
+import { clearSeason, loadSeason, loadSettings, saveSeason, saveSettings } from "./storage";
 
 const newSeed = () => {
   const a = new Uint32Array(1);
@@ -10,67 +12,70 @@ const newSeed = () => {
   return a[0]!.toString(36);
 };
 
-type Screen =
-  | { name: "setup" }
-  | { name: "match"; seed: string; settings: Settings }
-  | { name: "report"; seed: string; settings: Settings; summary: MatchSummary };
+type Screen = { name: "hub" } | { name: "match"; input: MatchInput; userSide: Side } | { name: "report"; summary: MatchSummary };
 
 export function App() {
-  const [screen, setScreen] = useState<Screen>({ name: "setup" });
+  const [season, setSeason] = useState<SeasonState | null>(loadSeason);
+  const [settings, setSettings] = useState(loadSettings);
+  const [screen, setScreen] = useState<Screen>({ name: "hub" });
   const [seed, setSeed] = useState(newSeed);
-  const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+
+  useEffect(() => {
+    if (season) saveSeason(season);
+  }, [season]);
+  useEffect(() => saveSettings(settings), [settings]);
+
+  if (!season) {
+    return (
+      <Container size="xs" py="xl">
+        <Stack gap="lg">
+          <div>
+            <Title order={2}>Let's FM</Title>
+            <Text c="dimmed">Take a small club up a fictional league. Your squad and tactics create the chances, and you decide the big moments.</Text>
+          </div>
+          <Card withBorder padding="lg">
+            <Stack gap="md">
+              <TextInput label="Career seed" description="The same seed builds the same league." value={seed} onChange={(e) => setSeed(e.currentTarget.value)} />
+              <Button size="md" onClick={() => setSeason(createSeason(seed.trim() || newSeed()))}>Start a career</Button>
+            </Stack>
+          </Card>
+        </Stack>
+      </Container>
+    );
+  }
 
   if (screen.name === "match") {
-    return <MatchScreen key={screen.seed} seed={screen.seed} settings={screen.settings} onFinish={(summary) => setScreen({ name: "report", seed: screen.seed, settings: screen.settings, summary })} />;
+    return <MatchScreen key={screen.input.id} input={screen.input} userSide={screen.userSide} settings={settings} onFinish={(summary) => setScreen({ name: "report", summary })} />;
   }
   if (screen.name === "report") {
+    const { summary } = screen;
     return (
       <Report
-        summary={screen.summary}
-        onAgain={() => {
-          const s = newSeed();
-          setSeed(s);
-          setScreen({ name: "match", seed: s, settings: screen.settings });
+        summary={summary}
+        season={season}
+        onContinue={() => {
+          setSeason(finishWeek(season, { plan: summary.plan, goals: summary.goals.map((g) => ({ side: g.side, playerId: g.playerId })) }));
+          setScreen({ name: "hub" });
         }}
-        onReplay={() => setScreen({ name: "match", seed: screen.seed, settings: screen.settings })}
-        onSetup={() => setScreen({ name: "setup" })}
       />
     );
   }
 
-  const momentChoice = settings.momentCount <= 3 ? "few" : settings.momentCount >= 8 ? "many" : "normal";
   return (
-    <Container size="xs" py="xl">
-      <Stack gap="lg">
-        <div>
-          <Title order={2}>Let's FM</Title>
-          <Text c="dimmed">One match. You decide the big moments, and the game shows its work.</Text>
-        </div>
-        <Card withBorder padding="lg">
-          <Stack gap="md">
-            <TextInput label="Match seed" description="The same seed and the same choices replay the same match." value={seed} onChange={(e) => setSeed(e.currentTarget.value)} />
-            <div>
-              <Text size="sm" fw={500} mb={4}>Key moments</Text>
-              <SegmentedControl
-                fullWidth
-                value={momentChoice}
-                onChange={(v) => setSettings({ ...settings, momentCount: v === "few" ? 3 : v === "many" ? 9 : 5 })}
-                data={[
-                  { label: "2 to 3", value: "few" },
-                  { label: "4 to 6", value: "normal" },
-                  { label: "8 to 10", value: "many" },
-                ]}
-              />
-            </div>
-            <Switch label="Timing tap on finishes" checked={settings.timing.finish} onChange={(e) => setSettings({ ...settings, timing: { ...settings.timing, finish: e.currentTarget.checked } })} />
-            <Switch label="Timing tap on final balls" checked={settings.timing.final_ball} onChange={(e) => setSettings({ ...settings, timing: { ...settings.timing, final_ball: e.currentTarget.checked } })} />
-            <Group grow>
-              <Button size="md" onClick={() => setScreen({ name: "match", seed: seed.trim() || newSeed(), settings })}>Kick off</Button>
-              <Button size="md" variant="default" onClick={() => setSeed(newSeed())}>New seed</Button>
-            </Group>
-          </Stack>
-        </Card>
-      </Stack>
-    </Container>
+    <Hub
+      season={season}
+      setSeason={setSeason}
+      settings={settings}
+      setSettings={setSettings}
+      onPlay={() => {
+        const input = userMatchInput(season);
+        if (input) setScreen({ name: "match", input, userSide: input.userSide });
+      }}
+      onNewCareer={() => {
+        clearSeason();
+        setSeason(null);
+        setSeed(newSeed());
+      }}
+    />
   );
 }

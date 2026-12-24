@@ -6,16 +6,17 @@ import {
   buildScript,
   clock,
   fill,
-  generateLeague,
   momentOutcomeItems,
   planMatch,
   withTiming,
   type GoalCard,
+  type MatchInput,
   type MatchPlan,
   type MomentResult,
   type MomentSetup,
   type ScriptItem,
   type Settings,
+  type Side,
 } from "@lets-fm/engine";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { MomentView } from "./MomentView";
@@ -32,6 +33,7 @@ export interface MomentLogEntry {
 
 export interface MatchSummary {
   plan: MatchPlan;
+  userSide: Side;
   goals: GoalCard[];
   moments: MomentLogEntry[];
   /** What the match would have finished on if every moment had been left to the engine. */
@@ -44,13 +46,12 @@ type Speed = keyof typeof SPEED_MS;
 
 const toneColor: Record<string, string> = { goal: "green", rival: "red", chance: "yellow", whistle: "gray", neutral: "gray" };
 
-export function MatchScreen({ seed, settings, onFinish }: { seed: string; settings: Settings; onFinish: (s: MatchSummary) => void }) {
+export function MatchScreen({ input, userSide, settings, onFinish }: { input: MatchInput; userSide: Side; settings: Settings; onFinish: (s: MatchSummary) => void }) {
   const isMobile = useMediaQuery("(max-width: 48em)");
   const { plan, script } = useMemo(() => {
-    const teams = generateLeague(seed, 16);
-    const plan = planMatch({ id: seed, seed, home: teams[3]!, away: teams[7]!, userSide: "home", logEvents: true });
-    return { plan, script: buildScript(plan, "home", settings) };
-  }, [seed, settings]);
+    const plan = planMatch({ ...input, userSide, logEvents: true });
+    return { plan, script: buildScript(plan, userSide, settings) };
+  }, [input, userSide, settings]);
 
   const [cursor, setCursor] = useState(0);
   const [feed, setFeed] = useState<ScriptItem[]>([]);
@@ -101,7 +102,7 @@ export function MatchScreen({ seed, settings, onFinish }: { seed: string; settin
     const { setup } = pending;
     setFeed((f) => [...f, ...momentOutcomeItems(plan, setup, result)]);
     setMoments((m) => [...m, { minute: setup.minute, kind: setup.kind, choice: setup.options.find((o) => o.id === result.chosen)?.label ?? result.chosen, odds: result.odds, xg: setup.xg, success: result.success, reason: result.reason }]);
-    if (setup.kind === "final_ball" && result.next) {
+    if ((setup.kind === "final_ball" || setup.kind === "take_on") && result.next) {
       const arrival = plan.arrivals[setup.arrivalIndex]!;
       const finish = withTiming(buildFinish(plan, arrival, result.next.carrier, result.next.xg), settings.timing.finish);
       setPending({ setup: finish, intro: fill(LINES.finishIntro[0], { player: finish.carrierName }) });
@@ -111,7 +112,7 @@ export function MatchScreen({ seed, settings, onFinish }: { seed: string; settin
   }
 
   function finish() {
-    onFinish({ plan, goals, moments, autoScore: { home: plan.homeGoals, away: plan.awayGoals }, momentCount: script.momentArrivals.length });
+    onFinish({ plan, userSide, goals, moments, autoScore: { home: plan.homeGoals, away: plan.awayGoals }, momentCount: script.momentArrivals.length });
   }
 
   return (
@@ -121,7 +122,7 @@ export function MatchScreen({ seed, settings, onFinish }: { seed: string; settin
           <Group justify="space-between" wrap="nowrap" align="center">
             <Stack gap={0} style={{ flex: 1 }}>
               <Text fw={700} size="lg" lineClamp={1}>{plan.home.name}</Text>
-              <Text size="xs" c="dimmed">Your team</Text>
+              <Text size="xs" c="dimmed">{userSide === "home" ? "Your team" : "Home"}</Text>
             </Stack>
             <Stack gap={0} align="center">
               <Text fw={800} fz={32} lh={1}>{score.home} - {score.away}</Text>
@@ -129,7 +130,7 @@ export function MatchScreen({ seed, settings, onFinish }: { seed: string; settin
             </Stack>
             <Stack gap={0} align="flex-end" style={{ flex: 1 }}>
               <Text fw={700} size="lg" lineClamp={1}>{plan.away.name}</Text>
-              <Text size="xs" c="dimmed">Away</Text>
+              <Text size="xs" c="dimmed">{userSide === "away" ? "Your team" : "Away"}</Text>
             </Stack>
           </Group>
         </Card>

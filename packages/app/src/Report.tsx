@@ -1,13 +1,19 @@
 import { Accordion, Badge, Button, Card, Container, Group, Stack, Table, Text, Title } from "@mantine/core";
-import { CHANCE_LABEL, chanceTier, clock } from "@lets-fm/engine";
+import { CHANCE_LABEL, chanceTier, clock, weekRatings, type SeasonState } from "@lets-fm/engine";
 import type { MatchSummary } from "./MatchScreen";
+import { KIND_LABEL } from "./MomentView";
 
-export function Report({ summary, onAgain, onReplay, onSetup }: { summary: MatchSummary; onAgain: () => void; onReplay: () => void; onSetup: () => void }) {
-  const { plan, goals, moments, autoScore } = summary;
+export function Report({ summary, season, onContinue }: { summary: MatchSummary; season: SeasonState; onContinue: () => void }) {
+  const { plan, goals, moments, autoScore, userSide } = summary;
   const score = { home: goals.filter((g) => g.side === "home").length, away: goals.filter((g) => g.side === "away").length };
   const name = (side: "home" | "away") => (side === "home" ? plan.home.name : plan.away.name);
-  const result = score.home > score.away ? "Win" : score.home < score.away ? "Defeat" : "Draw";
+  const mine = score[userSide];
+  const theirs = score[userSide === "home" ? "away" : "home"];
+  const result = mine > theirs ? "Win" : mine < theirs ? "Defeat" : "Draw";
   const luck = (side: "home" | "away") => score[side] - plan.xg[side];
+  const ratings = weekRatings(season, plan, goals.map((g) => ({ side: g.side, playerId: g.playerId })));
+  const myXi = (userSide === "home" ? plan.home : plan.away).players.slice(0, 11);
+  const best = [...myXi].sort((a, b) => (ratings.get(b.id) ?? 0) - (ratings.get(a.id) ?? 0))[0];
 
   return (
     <Container size="sm" py="md">
@@ -53,6 +59,26 @@ export function Report({ summary, onAgain, onReplay, onSetup }: { summary: Match
         </Card>
 
         <Card withBorder padding="md">
+          <Group justify="space-between" mb="xs">
+            <Title order={4}>Player ratings</Title>
+            {best && <Badge variant="light" color="yellow">Best: {best.name} {(ratings.get(best.id) ?? 0).toFixed(1)}</Badge>}
+          </Group>
+          <Table fz="sm" verticalSpacing={2}>
+            <Table.Tbody>
+              {myXi.map((p) => (
+                <Table.Tr key={p.id}>
+                  <Table.Td>{p.name}</Table.Td>
+                  <Table.Td c="dimmed">{p.pos}</Table.Td>
+                  <Table.Td c="dimmed">{goals.filter((g) => g.playerId === p.id).length > 0 ? `${goals.filter((g) => g.playerId === p.id).length} goal${goals.filter((g) => g.playerId === p.id).length > 1 ? "s" : ""}` : ""}</Table.Td>
+                  <Table.Td ta="right" fw={700}>{(ratings.get(p.id) ?? 0).toFixed(1)}</Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+          <Text size="xs" c="dimmed" mt="xs">Ratings feed each player's form. Starters also lose condition, and some may pick up knocks, in the week's news.</Text>
+        </Card>
+
+        <Card withBorder padding="md">
           <Title order={4} mb="xs">Your key moments</Title>
           <Text size="sm" c="dimmed" mb="xs">
             If you had left every moment to the engine, this match would have finished {autoScore.home}-{autoScore.away}.
@@ -61,7 +87,7 @@ export function Report({ summary, onAgain, onReplay, onSetup }: { summary: Match
             {moments.map((m, i) => (
               <Group key={i} justify="space-between" wrap="nowrap" align="flex-start">
                 <Stack gap={0}>
-                  <Text size="sm" fw={600}>{Math.ceil(m.minute)}' {m.kind === "finish" ? "Finish" : "Final ball"}: {m.choice} ({CHANCE_LABEL[chanceTier(m.xg)].toLowerCase()}, {m.xg.toFixed(2)} xG)</Text>
+                  <Text size="sm" fw={600}>{Math.ceil(m.minute)}' {KIND_LABEL[m.kind as keyof typeof KIND_LABEL]}: {m.choice} ({CHANCE_LABEL[chanceTier(m.xg)].toLowerCase()}, {m.xg.toFixed(2)} xG)</Text>
                   <Text size="xs" c="dimmed">{m.reason}</Text>
                 </Stack>
                 <Badge color={m.success ? "green" : "red"} variant="light">{Math.round(m.odds * 100)}%</Badge>
@@ -85,7 +111,7 @@ export function Report({ summary, onAgain, onReplay, onSetup }: { summary: Match
                       <Table.Tr key={i}>
                         <Table.Td>{clock(e.minute)}</Table.Td>
                         <Table.Td>{e.side}</Table.Td>
-                        <Table.Td>{e.kind.replace("_", " ")}</Table.Td>
+                        <Table.Td>{e.penalty ? "penalty " : ""}{e.kind.replace("_", " ")}</Table.Td>
                         <Table.Td ta="right">{e.odds.toFixed(2)}</Table.Td>
                         <Table.Td ta="right">{e.roll.toFixed(2)}</Table.Td>
                       </Table.Tr>
@@ -97,11 +123,7 @@ export function Report({ summary, onAgain, onReplay, onSetup }: { summary: Match
           </Accordion.Item>
         </Accordion>
 
-        <Group grow>
-          <Button size="md" onClick={onAgain}>Play another match</Button>
-          <Button size="md" variant="default" onClick={onReplay}>Replay this seed</Button>
-          <Button size="md" variant="subtle" onClick={onSetup}>Settings</Button>
-        </Group>
+        <Button size="lg" onClick={onContinue}>Continue</Button>
       </Stack>
     </Container>
   );

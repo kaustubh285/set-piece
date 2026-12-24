@@ -20,13 +20,35 @@ export interface Player {
   name: string;
   pos: Pos;
   attrs: Attrs;
+  /** Season state. Missing values mean a fresh player: full condition, neutral morale. */
+  age?: number;
+  /** A scout's ceiling for current ability, 1 to 20. */
+  potential?: number;
+  /** 0 to 100. Lowers every attribute a little, and says so on screen. */
+  condition?: number;
+  /** 0 to 100, 50 is neutral. Only touches composure. */
+  morale?: number;
+  /** Average match rating over the last five matches, 1 to 10. */
+  form?: number;
+  injuredWeeks?: number;
+}
+
+export type Formation = "4-4-2" | "4-3-3" | "3-5-2";
+
+export interface Tactics {
+  /** -1 defensive, 0 balanced, 1 attacking. */
+  mentality: -1 | 0 | 1;
+  /** 0 low, 1 medium, 2 high. High presses harder early and tires sooner. */
+  press: 0 | 1 | 2;
 }
 
 export interface Team {
   id: string;
   name: string;
-  /** Starting XI first (1 GK, 4 DF, 4 MF, 2 FW), then the rest of the squad. */
+  /** Starting XI first (1 GK, then DF, MF, FW in formation order), then the rest of the squad. */
   players: Player[];
+  formation?: Formation;
+  tactics?: Tactics;
 }
 
 export type EventKind = "advance_ok" | "advance_fail" | "shot_blocked" | "goal" | "no_goal";
@@ -45,6 +67,7 @@ export interface MatchEvent {
   xg?: number;
   /** Index of the box arrival this event belongs to, on shot events. */
   arrival?: number;
+  penalty?: boolean;
 }
 
 export interface MatchInput {

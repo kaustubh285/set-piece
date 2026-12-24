@@ -18,7 +18,9 @@ export const TUNING = {
    * Chance quality has a tail: some arrivals are big chances (one-on-ones, tap-ins).
    * The rest are scaled down so the average chance stays where calibration had it.
    */
-  bigChance: { byChannel: [0.03, 0.08, 0.16, 0.08, 0.03], xgMin: 0.15, xgSpan: 0.45, skew: 1.6, smallScale: 0.77 },
+  /** Share of box arrivals that are penalties, and what a penalty is worth. */
+  penalty: { rate: 0.01, xg: 0.76 },
+  bigChance: { byChannel: [0.03, 0.08, 0.16, 0.08, 0.03], xgMin: 0.15, xgSpan: 0.45, skew: 1.6, smallScale: 0.72 },
   /** Where the other team picks the ball up after a turnover at the attacker's band. */
   restartBand: [2, 1, 0, 0],
   /** Minutes an action takes, uniform in [timeMin, timeMin + timeSpread). */
@@ -57,6 +59,8 @@ export interface Arrival {
   /** Index into the attacking XI of the player on the ball. */
   shooter: number;
   autoGoal: boolean;
+  /** A penalty: always a shot, priced near 76%. */
+  penalty: boolean;
   /** Keeper rating and fatigue factor, for re-pricing chances in a key moment. */
   finishAdj: { keeper: number; fatigue: number };
 }
@@ -147,10 +151,15 @@ export function planMatch(input: MatchInput): MatchPlan {
     const bigRoll = rA.next();
     const bigXg = TUNING.bigChance.xgMin + TUNING.bigChance.xgSpan * rA.next() ** TUNING.bigChance.skew;
     const smallXg = (TUNING.xgByChannel[channel] ?? 0.1) * (0.7 + 0.6 * pressure) * TUNING.bigChance.smallScale;
-    const shotXg = bigRoll < (TUNING.bigChance.byChannel[channel] ?? 0) ? bigXg : smallXg;
-    const pGoal = goalOdds(shotXg, finishingOf(xi[shooter]!), rd.keeper, fa);
+    const normalXg = bigRoll < (TUNING.bigChance.byChannel[channel] ?? 0) ? bigXg : smallXg;
     const goalRoll = rA.next();
-    const shotAway = getAwayRoll < getAwayOdds;
+    // Drawn last, so adding penalties shifted no earlier roll.
+    const penalty = rA.next() < TUNING.penalty.rate;
+    const shotXg = penalty ? TUNING.penalty.xg : normalXg;
+    const pGoal = penalty
+      ? Math.min(0.93, Math.max(0.5, TUNING.penalty.xg + 0.01 * (finishingOf(xi[shooter]!) - rd.keeper)))
+      : goalOdds(shotXg, finishingOf(xi[shooter]!), rd.keeper, fa);
+    const shotAway = penalty || getAwayRoll < getAwayOdds;
     const autoGoal = shotAway && goalRoll < pGoal;
 
     arrivals.push({
@@ -166,6 +175,7 @@ export function planMatch(input: MatchInput): MatchPlan {
       goalRoll,
       shooter,
       autoGoal,
+      penalty,
       finishAdj: { keeper: rd.keeper, fatigue: fa },
     });
 
@@ -175,7 +185,7 @@ export function planMatch(input: MatchInput): MatchPlan {
       shots[att]++;
       xg[att] += shotXg;
       const kind: EventKind = autoGoal ? "goal" : "no_goal";
-      log({ minute, side: att, kind, band, odds: pGoal, roll: goalRoll, xg: shotXg, arrival: index });
+      log({ minute, side: att, kind, band, odds: pGoal, roll: goalRoll, xg: shotXg, arrival: index, ...(penalty ? { penalty: true } : {}) });
       if (autoGoal) score[att]++;
     }
     band = 0;

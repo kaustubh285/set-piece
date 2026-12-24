@@ -21,7 +21,7 @@ for (let i = 0; i < n; i++) {
       const visible = setup.options.filter((o) => o.visible);
       const pick = visible[rng.int(visible.length)]!;
       const res = resolveMoment(setup, pick.id, null);
-      if (setup.kind === "finish") { finishes++; if (res.success) goals++; break; }
+      if (setup.kind === "finish" || setup.kind === "penalty") { finishes++; if (res.success) goals++; break; }
       if (!res.success || !res.next) break;
       chained++;
       setup = buildFinish(plan, plan.arrivals[setup.arrivalIndex]!, res.next.carrier, res.next.xg);

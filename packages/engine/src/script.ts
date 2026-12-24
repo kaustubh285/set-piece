@@ -8,6 +8,8 @@ export type Tone = "neutral" | "chance" | "goal" | "rival" | "whistle";
 
 /** One card per goal, for the full-time report. Every goal explains itself. */
 export interface GoalCard {
+  /** Id of the scorer, for ratings. */
+  playerId: string;
   minute: number;
   side: Side;
   scorer: string;
@@ -51,20 +53,23 @@ export function autoArrivalItems(plan: MatchPlan, a: Arrival, userSide: Side): S
     return [{ t: "line", minute: a.minute, text: say("blocked", r, vars), tone: "neutral" }];
   }
   if (a.autoGoal) {
-    const text = say(mine ? "goal" : "rivalGoal", r, vars);
+    const text = say(a.penalty ? "penaltyScored" : mine ? "goal" : "rivalGoal", r, vars);
     const card: GoalCard = {
+      playerId: xi[a.shooter]!.id,
       minute: a.minute,
       side: a.side,
       scorer: player,
       xg: a.xg,
       odds: a.pGoal,
       via: "engine",
-      reason: `${player} had a ${Math.round(a.xg * 100)}% chance by position and pressure, and ${Math.round(a.pGoal * 100)}% once his finishing met the keeper. The roll was ${a.goalRoll.toFixed(2)}, under the line.`,
+      reason: a.penalty
+        ? `${player} scored a penalty. The engine priced it at ${Math.round(a.pGoal * 100)}%, and the roll was ${a.goalRoll.toFixed(2)}.`
+        : `${player} had a ${Math.round(a.xg * 100)}% chance by position and pressure, and ${Math.round(a.pGoal * 100)}% once his finishing met the keeper. The roll was ${a.goalRoll.toFixed(2)}, under the line.`,
     };
     return [{ t: "line", minute: a.minute, text, tone: mine ? "goal" : "rival", goal: card }];
   }
   if (r.next() < (a.xg < 0.1 ? 0.7 : 0.25)) return [];
-  const kind = a.xg >= 0.3 ? "bigMiss" : (a.goalRoll - a.pGoal) / (1 - a.pGoal) < 0.5 ? "saved" : "off";
+  const kind = a.penalty ? "penaltyMissed" : a.xg >= 0.3 ? "bigMiss" : (a.goalRoll - a.pGoal) / (1 - a.pGoal) < 0.5 ? "saved" : "off";
   return [{ t: "line", minute: a.minute, text: say(kind, r, vars), tone: "chance" }];
 }
 
@@ -98,8 +103,9 @@ export function buildScript(plan: MatchPlan, userSide: Side, settings: Settings)
     if (picked.has(a.index)) {
       const setup = buildMoment(plan, a);
       const tier = chanceTier(setup.xg);
-      const base = setup.kind === "finish" ? "finishIntro" : "finalBallIntro";
-      const key = (tier === "half" ? `${base}Half` : tier === "big" ? `${base}Big` : base) as LineKey;
+      const base = setup.kind === "finish" ? "finishIntro" : setup.kind === "final_ball" ? "finalBallIntro" : setup.kind === "take_on" ? "takeOnIntro" : "penaltyIntro";
+      const tiered = setup.kind === "finish" || setup.kind === "final_ball";
+      const key = (tiered && tier === "half" ? `${base}Half` : tiered && tier === "big" ? `${base}Big` : base) as LineKey;
       const intro = say(key, r, { player: setup.carrierName });
       items.push({ t: "moment", arrivalIndex: a.index, intro, setup });
       continue;
@@ -117,13 +123,16 @@ export function momentOutcomeItems(plan: MatchPlan, setup: MomentSetup, result: 
   const { team, rival } = names(plan, setup.side);
   const vars = { player: setup.carrierName, team, rival, side: "middle" };
   const tail = [result.reason, ...result.reveal].join(" ");
-  if (setup.kind === "final_ball") {
-    const nextName = result.next ? (setup.side === "home" ? plan.home : plan.away).players[result.next.carrier]!.name : setup.carrierName;
-    const text = say(result.success ? "finalBallWin" : "finalBallLose", r, { ...vars, player: nextName });
+  const xi = (setup.side === "home" ? plan.home : plan.away).players;
+  if (setup.kind === "final_ball" || setup.kind === "take_on") {
+    const nextName = result.next ? xi[result.next.carrier]!.name : setup.carrierName;
+    const key = setup.kind === "final_ball" ? (result.success ? "finalBallWin" : "finalBallLose") : result.success ? "takeOnWin" : "takeOnLose";
+    const text = say(key, r, { ...vars, player: nextName });
     return [{ t: "line", minute: setup.minute, text: `${text} ${tail}`, tone: result.success ? "chance" : "neutral" }];
   }
   if (result.success) {
     const card: GoalCard = {
+      playerId: xi[setup.carrier]!.id,
       minute: setup.minute,
       side: setup.side,
       scorer: setup.carrierName,
@@ -134,5 +143,5 @@ export function momentOutcomeItems(plan: MatchPlan, setup: MomentSetup, result: 
     };
     return [{ t: "line", minute: setup.minute, text: `${say("goal", r, vars)} ${tail}`, tone: "goal", goal: card }];
   }
-  return [{ t: "line", minute: setup.minute, text: `${say(setup.xg >= 0.3 ? "bigMiss" : result.roll > result.odds + 0.25 ? "off" : "saved", r, vars)} ${tail}`, tone: "chance" }];
+  return [{ t: "line", minute: setup.minute, text: `${say(setup.kind === "penalty" ? "penaltyMissed" : setup.xg >= 0.3 ? "bigMiss" : result.roll > result.odds + 0.25 ? "off" : "saved", r, vars)} ${tail}`, tone: "chance" }];
 }

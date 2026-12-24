@@ -96,6 +96,34 @@ export const LINES = {
     "A huge opportunity goes begging for {team}.",
     "How has that not gone in? {player} will be furious.",
   ],
+  takeOnIntro: [
+    "{player} runs at the defender with the box ahead.",
+    "{player} gets the ball out wide and it is one against one.",
+    "{player} squares up the full-back. Which way will they go?",
+  ],
+  takeOnWin: [
+    "{player} is past the defender, and the chance is on.",
+    "Beaten! {player} leaves the defender for dead.",
+    "A neat move and {player} has the space they wanted.",
+  ],
+  takeOnLose: [
+    "The defender stands firm and wins it back.",
+    "{player} runs into a brick wall, and the move is over.",
+    "Stopped. {rival} get the ball clear.",
+  ],
+  penaltyIntro: [
+    "PENALTY! {player} puts the ball on the spot.",
+    "The referee points to the spot, and {player} steps up.",
+    "A penalty for {team}. {player} takes responsibility.",
+  ],
+  penaltyScored: [
+    "Penalty scored. {player} sends the keeper the wrong way.",
+    "{player} converts from the spot, calm as you like.",
+  ],
+  penaltyMissed: [
+    "Penalty saved! The keeper guesses right.",
+    "{player} misses from the spot, and it stays level on the day for {rival}.",
+  ],
   finalBallWin: [
     "The pass finds its man and the chance opens up.",
     "Perfectly weighted, and {player} is in on goal.",

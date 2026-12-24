@@ -62,7 +62,7 @@ describe("golden replays", () => {
     const r = simulateMatch({ id: "golden-1", seed: "golden", home, away, logEvents: true });
     const again = simulateMatch({ id: "golden-1", seed: "golden", home, away });
     expect(again.hash).toBe(r.hash);
-    expect(r.hash).toBe("bf9bd5a6");
+    expect(r.hash).toBe("afdc5d6b");
   });
 
   test("every event carries its odds and roll", () => {

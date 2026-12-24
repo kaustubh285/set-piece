@@ -8,3 +8,4 @@ export * from "./league";
 export * from "./moments";
 export * from "./commentary";
 export * from "./script";
+export * from "./season";

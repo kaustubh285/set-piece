@@ -12,7 +12,8 @@
     "dev": "bun run --cwd packages/app dev",
     "build": "bun run --cwd packages/app build",
     "playthrough": "bun run packages/harness/src/playthrough.ts",
-    "neutrality": "bun run packages/harness/src/neutrality.ts"
+    "neutrality": "bun run packages/harness/src/neutrality.ts",
+    "seasonplay": "bun run packages/harness/src/seasonplay.ts"
   },
   "devDependencies": {
     "@types/bun": "^1.5.0",
