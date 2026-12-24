@@ -199,3 +199,14 @@ test("a failed moment shows the odds, the roll and why, in plain words", () => {
   }
   throw new Error("no failed moment found");
 });
+
+test("the shell shows status, form and shortcuts on every tab", () => {
+  let s = createSeason("ux1");
+  for (let i = 0; i < 3; i++) s = quickWeek(s);
+  const html = wrap(<Hub season={s} setSeason={noop} settings={DEFAULT_SETTINGS} setSettings={noop} onPlay={noop} onNewCareer={noop} />);
+  expect(has(html, "data-testid=\"status-bar\"")).toBe(true);
+  expect(has(html, "Week 4 of")).toBe(true);
+  expect(has(html, "Your form")).toBe(true);
+  expect(has(html, "Strength (best XI)")).toBe(true);
+  expect(has(html, "Shortcuts")).toBe(true);
+});

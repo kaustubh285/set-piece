@@ -1,6 +1,8 @@
 import { Badge, Card, SegmentedControl, Stack, Table, Text, Title } from "@mantine/core";
 import { MOVES, TIERS, TIER_NAMES, WEEKS, leagueTable, teamById, userTeam, userTier, type SeasonState } from "@lets-fm/engine";
 import { useState } from "react";
+import { FormGuide } from "./FormGuide";
+import { formOf } from "./form";
 
 export function TableView({ season }: { season: SeasonState }) {
   const mineTier = userTier(season);
@@ -18,19 +20,22 @@ export function TableView({ season }: { season: SeasonState }) {
         <div style={{ overflowX: "auto" }}>
           <Table fz="sm" verticalSpacing={3} highlightOnHover>
             <Table.Thead>
-              <Table.Tr><Table.Th>#</Table.Th><Table.Th>Club</Table.Th><Table.Th ta="right">P</Table.Th><Table.Th ta="right">W</Table.Th><Table.Th ta="right">D</Table.Th><Table.Th ta="right">L</Table.Th><Table.Th ta="right">GD</Table.Th><Table.Th ta="right">Pts</Table.Th></Table.Tr>
+              <Table.Tr><Table.Th>#</Table.Th><Table.Th>Club</Table.Th><Table.Th ta="right">P</Table.Th><Table.Th ta="right">W</Table.Th><Table.Th ta="right">D</Table.Th><Table.Th ta="right">L</Table.Th><Table.Th ta="right" visibleFrom="sm">GF</Table.Th><Table.Th ta="right" visibleFrom="sm">GA</Table.Th><Table.Th ta="right">GD</Table.Th><Table.Th ta="right">Pts</Table.Th><Table.Th visibleFrom="sm">Form</Table.Th></Table.Tr>
             </Table.Thead>
             <Table.Tbody>
               {rows.map((r, i) => (
                 <Table.Tr key={r.team.id} bg={r.team.id === me.id ? "var(--mantine-color-blue-light)" : undefined}>
                   <Table.Td style={{ borderLeft: `3px solid ${t > 0 && i < MOVES ? "var(--mantine-color-green-6)" : t < TIERS - 1 && i >= rows.length - MOVES ? "var(--mantine-color-red-6)" : "transparent"}` }}>{i + 1}</Table.Td>
-                  <Table.Td fw={r.team.id === me.id ? 700 : 400}>{r.team.name}</Table.Td>
+                  <Table.Td fw={r.team.id === me.id ? 700 : 400}>{r.team.name}{r.team.id === me.id ? <Badge size="xs" ml={6} variant="light">You</Badge> : null}</Table.Td>
                   <Table.Td ta="right">{r.played}</Table.Td>
                   <Table.Td ta="right">{r.won}</Table.Td>
                   <Table.Td ta="right">{r.drawn}</Table.Td>
                   <Table.Td ta="right">{r.lost}</Table.Td>
-                  <Table.Td ta="right">{r.gf - r.ga}</Table.Td>
+                  <Table.Td ta="right" visibleFrom="sm">{r.gf}</Table.Td>
+                  <Table.Td ta="right" visibleFrom="sm">{r.ga}</Table.Td>
+                  <Table.Td ta="right">{r.gf - r.ga > 0 ? "+" : ""}{r.gf - r.ga}</Table.Td>
                   <Table.Td ta="right" fw={700}>{r.points}</Table.Td>
+                  <Table.Td visibleFrom="sm"><FormGuide marks={formOf(season, r.team.id)} /></Table.Td>
                 </Table.Tr>
               ))}
             </Table.Tbody>
@@ -40,7 +45,7 @@ export function TableView({ season }: { season: SeasonState }) {
       </Card>
       <Card withBorder padding="md">
         <Title order={5} mb="xs">Your results</Title>
-        {mine.length === 0 && <Text size="sm" c="dimmed">Nothing played yet.</Text>}
+        {mine.length === 0 && <Text size="sm" c="dimmed">Nothing played yet. Your results will list here, newest first.</Text>}
         <Stack gap={4}>
           {mine.map((r, i) => {
             const home = r.home === me.id;

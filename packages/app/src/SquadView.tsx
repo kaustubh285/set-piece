@@ -1,11 +1,22 @@
-import { Badge, Button, Card, Checkbox, Drawer, Group, Progress, SegmentedControl, Stack, Table, Text, Title } from "@mantine/core";
+import { Badge, Button, Card, Checkbox, Drawer, Group, Progress, SegmentedControl, Select, Stack, Table, Text, Title } from "@mantine/core";
 import { FORMATIONS, effective, money, overall, setFormation, toggleStarter, userTeam, validLineup, type Attrs, type Formation, type Player, type Pos, type SeasonState } from "@lets-fm/engine";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 
 const POS_ORDER: Record<Pos, number> = { GK: 0, DF: 1, MF: 2, FW: 3 };
 const condColor = (c: number) => (c >= 80 ? "green" : c >= 60 ? "yellow" : "red");
 const ATTRS: (keyof Attrs)[] = ["passing", "dribbling", "finishing", "tackling", "positioning", "pace", "vision", "composure", "stamina", "reflexes"];
 const label = (k: string) => k.charAt(0).toUpperCase() + k.slice(1);
+
+type SortKey = "pos" | "ovr" | "age" | "cond" | "form" | "wage";
+const SORT_LABEL: Record<SortKey, string> = { pos: "Position", ovr: "Overall", age: "Age", cond: "Condition", form: "Form", wage: "Wage" };
+const SORTS: Record<SortKey, (s: SeasonState) => (a: Player, b: Player) => number> = {
+  pos: () => (a, b) => POS_ORDER[a.pos] - POS_ORDER[b.pos] || overall(b) - overall(a),
+  ovr: () => (a, b) => overall(b) - overall(a),
+  age: () => (a, b) => (a.age ?? 0) - (b.age ?? 0),
+  cond: () => (a, b) => (a.condition ?? 100) - (b.condition ?? 100),
+  form: () => (a, b) => (b.form ?? 6) - (a.form ?? 6),
+  wage: () => (a, b) => (b.contract?.wage ?? 0) - (a.contract?.wage ?? 0),
+};
 
 function Profile({ season, player, onClose }: { season: SeasonState; player: Player | null; onClose: () => void }) {
   if (!player) return <Drawer opened={false} onClose={onClose} />;
@@ -34,7 +45,7 @@ function Profile({ season, player, onClose }: { season: SeasonState; player: Pla
           <Stack gap={2}><Text size="xs" c="dimmed">Form {(player.form ?? 6).toFixed(1)}</Text><Progress value={((player.form ?? 6) - 3) * (100 / 7)} color="grape" /></Stack>
         </Group>
         <Text size="xs" c="dimmed">
-          Condition and morale change what he brings today: all attributes scale with condition, and morale moves composure. Today's value is in brackets.
+          Condition and morale change what they bring today: all attributes scale with condition, and morale moves composure. Today's value is in brackets.
         </Text>
         <Stack gap={6}>
           {ATTRS.filter((k) => player.pos === "GK" || k !== "reflexes").map((k) => (
@@ -62,7 +73,10 @@ export function SquadView({ season, setSeason }: { season: SeasonState; setSeaso
   const formation = team.formation ?? "4-4-2";
   const [open, setOpen] = useState<string | null>(null);
   const [note, setNote] = useState("");
-  const players = [...team.players].sort((a, b) => POS_ORDER[a.pos] - POS_ORDER[b.pos] || overall(b) - overall(a));
+  const [sort, setSort] = useState<SortKey>("pos");
+  const [posFilter, setPosFilter] = useState<string>("all");
+  const all = useMemo(() => [...team.players].sort(SORTS[sort](season)), [team.players, sort, season]);
+  const players = posFilter === "all" ? all : all.filter((p) => p.pos === posFilter);
   const need = { GK: 1, ...FORMATIONS[formation] } as Record<Pos, number>;
   const count = (pos: Pos) => players.filter((p) => xi.has(p.id) && p.pos === pos).length;
 
@@ -86,6 +100,13 @@ export function SquadView({ season, setSeason }: { season: SeasonState; setSeaso
         </Group>
         {note && <Text size="xs" c="dimmed" mt={4}>{note}</Text>}
       </Card>
+      <Group justify="space-between" wrap="wrap" gap="xs">
+        <SegmentedControl size="xs" value={posFilter} onChange={setPosFilter} data={[{ value: "all", label: `All ${team.players.length}` }, ...(["GK", "DF", "MF", "FW"] as Pos[]).map((p) => ({ value: p, label: `${p} ${team.players.filter((x) => x.pos === p).length}` }))]} />
+        <Group gap={6}>
+          <Text size="xs" c="dimmed">Sort by</Text>
+          <Select size="xs" w={120} allowDeselect={false} value={sort} onChange={(v) => v && setSort(v as SortKey)} data={Object.entries(SORT_LABEL).map(([value, label]) => ({ value, label }))} />
+        </Group>
+      </Group>
       <Card withBorder padding={0}>
         <div style={{ overflowX: "auto" }}>
           <Table fz="sm" verticalSpacing={4} highlightOnHover>
@@ -106,7 +127,12 @@ export function SquadView({ season, setSeason }: { season: SeasonState; setSeaso
                     <Table.Td miw={90}><Progress value={cond} color={condColor(cond)} size="md" /></Table.Td>
                     <Table.Td ta="right">{(p.form ?? 6).toFixed(1)}</Table.Td>
                     <Table.Td ta="right" c={(p.contract?.expires ?? 99) <= season.year ? "orange.8" : "dimmed"}>{p.contract ? money(p.contract.wage) : ""}</Table.Td>
-                    <Table.Td>{hurt ? <Badge size="xs" color="red">Out {p.injuredWeeks}wk</Badge> : cond < 60 ? <Badge size="xs" color="yellow">Tired</Badge> : ""}</Table.Td>
+                    <Table.Td>
+                      <Group gap={4} wrap="nowrap">
+                        {hurt ? <Badge size="xs" color="red">Out {p.injuredWeeks}wk</Badge> : cond < 60 ? <Badge size="xs" color="yellow">Tired</Badge> : null}
+                        {(p.contract?.expires ?? 99) <= season.year ? <Badge size="xs" variant="light" color="orange">Contract ends</Badge> : null}
+                      </Group>
+                    </Table.Td>
                   </Table.Tr>
                 );
               })}
