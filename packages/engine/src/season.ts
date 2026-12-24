@@ -100,6 +100,7 @@ export function createSeason(seed: string, opts: StartOptions = {}): SeasonState
     board: { confidence: 60, canSack: opts.canSack ?? true, lastNote: -10 },
     academy: [],
     freeAgents: [],
+    market: { window: "", bids: {} },
     phase: "season",
     offseason: null,
   };

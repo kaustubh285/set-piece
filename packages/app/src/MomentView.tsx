@@ -7,7 +7,7 @@ import { useEffect, useRef, useState } from "react";
 const comfortColor = { comfortable: "green", stretching: "yellow", beyond: "red" } as const;
 const tierColor: Record<ChanceTier, string> = { half: "gray", chance: "blue", good: "yellow", big: "red" };
 const pct = (p: number) => `${Math.round(p * 100)}%`;
-export const KIND_LABEL = { finish: "Finish", final_ball: "Final ball", take_on: "Take-on", penalty: "Penalty" } as const;
+export const KIND_LABEL = { finish: "Finish", final_ball: "Final ball", take_on: "Take-on", penalty: "Penalty", stop_run: "Stop the run", save: "Save", penalty_save: "Save the penalty" } as const;
 
 /** Top-down snapshot. Only what the player can see is drawn: hidden options are question marks and unrevealed intentions are neutral. */
 function Pitch({ setup, chosen }: { setup: MomentSetup; chosen: string | null }) {
@@ -96,6 +96,9 @@ function TimingBar({ target, width, onTap }: { target: number; width: number; on
   );
 }
 
+const intentText = { drive: "it is a run straight at you", pass: "it is a pass", hold: "they will hold it up" } as const;
+const shotText = { near: "it is going near post", far: "it is going far post", chip: "it is a chip" } as const;
+
 function OptionButton({ opt, kind, timingOn, disabled, hotkey, onPick }: { opt: MomentOption; kind: MomentSetup["kind"]; timingOn: boolean; disabled: boolean; hotkey: number; onPick: () => void }) {
   if (!opt.visible) {
     return (
@@ -177,13 +180,31 @@ export function MomentView({ setup, intro, homeName, awayName, onDone }: { setup
       </Group>
       <Group gap="xs">
         <Badge color={tierColor[chanceTier(setup.xg)]} variant="light">{CHANCE_LABEL[chanceTier(setup.xg)]}</Badge>
-        <Text size="xs" c="dimmed">{setup.kind === "finish" || setup.kind === "penalty" ? "xG" : "If it works, up to"} {setup.xg.toFixed(2)} {setup.kind === "finish" || setup.kind === "penalty" ? "" : "xG"}</Text>
+        <Text size="xs" c="dimmed">{setup.kind === "finish" || setup.kind === "penalty" ? "xG" : setup.kind === "save" || setup.kind === "penalty_save" ? "Chance of a goal if you do nothing" : setup.kind === "stop_run" ? "If they get through, up to" : "If it works, up to"} {setup.xg.toFixed(2)} {setup.kind === "finish" || setup.kind === "penalty" || setup.kind === "save" || setup.kind === "penalty_save" ? "" : "xG"}</Text>
       </Group>
       <Text fw={600}>{intro}</Text>
-      {setup.penalty && (
+      {setup.penalty && setup.kind === "penalty" && (
         <Text size="sm" c="dimmed">
           Scouting on the keeper: dives left {pct(setup.penalty.tendency.left)}, stays central {pct(setup.penalty.tendency.center)}, dives right {pct(setup.penalty.tendency.right)} of the time.
           {setup.penalty.revealed ? ` Your taker has read it: the keeper goes ${setup.penalty.dive}.` : ""}
+        </Text>
+      )}
+      {setup.penalty && setup.kind === "penalty_save" && (
+        <Text size="sm" c="dimmed">
+          Scouting on {setup.carrierName}: places it left {pct(setup.penalty.tendency.left)}, down the middle {pct(setup.penalty.tendency.center)}, right {pct(setup.penalty.tendency.right)} of the time.
+          {setup.penalty.revealed ? ` ${setup.defenderName} has read the run-up: it is going ${setup.penalty.dive}.` : ` ${setup.defenderName} cannot read it.`}
+        </Text>
+      )}
+      {setup.attackerIntent && (
+        <Text size="sm" c="dimmed">
+          Scouting on {setup.carrierName}: runs at the defender {pct(setup.attackerIntent.tendency.drive)}, plays the pass {pct(setup.attackerIntent.tendency.pass)}, shields and waits {pct(setup.attackerIntent.tendency.hold)} of the time.
+          {setup.attackerIntent.revealed ? ` ${setup.defenderName} has read it: ${intentText[setup.attackerIntent.intent]}.` : ` ${setup.defenderName} cannot read it.`}
+        </Text>
+      )}
+      {setup.shooterIntent && (
+        <Text size="sm" c="dimmed">
+          Scouting on {setup.carrierName}: hits the near post {pct(setup.shooterIntent.tendency.near)}, the far post {pct(setup.shooterIntent.tendency.far)}, chips it {pct(setup.shooterIntent.tendency.chip)} of the time.
+          {setup.shooterIntent.revealed ? ` ${setup.defenderName} has read it: ${shotText[setup.shooterIntent.intent]}.` : ` ${setup.defenderName} cannot read it.`}
         </Text>
       )}
       <Pitch setup={setup} chosen={chosen} />

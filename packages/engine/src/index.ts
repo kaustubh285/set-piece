@@ -10,3 +10,4 @@ export * from "./commentary";
 export * from "./script";
 export * from "./season";
 export * from "./career";
+export * from "./transfers";

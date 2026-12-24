@@ -153,7 +153,7 @@ describe("penalties and take-ons", () => {
     const kinds = new Set<string>();
     for (let i = 0; i < 300 && kinds.size < 4; i++) {
       const p = plan(i);
-      const script = buildScript(p, "home", { ...DEFAULT_SETTINGS, momentCount: 9 });
+      const script = buildScript(p, "home", { ...DEFAULT_SETTINGS, momentCount: 9, defenseCount: 0 });
       for (const it of script.items) {
         if (it.t !== "moment") continue;
         kinds.add(it.setup.kind);

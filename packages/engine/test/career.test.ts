@@ -74,7 +74,7 @@ describe("money", () => {
     expect(l.tickets).toBeGreaterThan(0);
     expect(l.wages).toBeGreaterThan(0);
     // Ledger lines add up to the change in cash, apart from the starting balance.
-    const net = l.tickets + l.tv + l.sponsors + l.prize - l.wages - l.staff - l.upkeep - l.facilities;
+    const net = l.tickets + l.tv + l.sponsors + l.prize + l.feesIn - l.wages - l.staff - l.upkeep - l.facilities - l.feesOut;
     expect(Math.abs(end.club.cash - (createSeason("money").club.cash + net))).toBeLessThan(1);
   });
 

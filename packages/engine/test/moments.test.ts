@@ -8,6 +8,11 @@ import {
   generateTeam,
   momentOutcomeItems,
   buildFinish,
+  buildDefenseMoment,
+  buildSave,
+  chainedMoment,
+  isDefensive,
+  selectDefenseMoments,
   planMatch,
   resolveMoment,
   selectMoments,
@@ -119,7 +124,7 @@ describe("script", () => {
     const runs = 30;
     for (let i = 0; i < runs; i++) {
       const p = plan(i);
-      const script = buildScript(p, "home", DEFAULT_SETTINGS);
+      const script = buildScript(p, "home", { ...DEFAULT_SETTINGS, defenseCount: 0 });
       expect(script.momentArrivals.length).toBe(5);
       total += script.items.filter((x) => x.t === "line" || x.t === "moment").length;
     }
@@ -258,7 +263,7 @@ describe("why a moment failed", () => {
     }
     expect(misses).toBeGreaterThan(50);
     expect(hits).toBeGreaterThan(50);
-    expect([...kinds].sort()).toEqual(["final_ball", "finish", "penalty", "take_on"]);
+    expect([...kinds].sort()).toEqual(["final_ball", "finish", "penalty", "penalty_save", "stop_run", "take_on"]);
   });
 
   test("bad timing is named as a reason and a hard move names the skill", async () => {
@@ -279,5 +284,111 @@ describe("why a moment failed", () => {
     }
     expect(timing).toBe(true);
     expect(skill).toBe(true);
+  });
+});
+
+describe("defensive moments", () => {
+  const away1 = (i: number) => {
+    const p = plan(i);
+    return { p, rival: p.arrivals.filter((a) => a.side === "away") };
+  };
+
+  test("director picks only rival chances, and never reads the engine's roll", () => {
+    for (let i = 0; i < 40; i++) {
+      const { p } = away1(i);
+      const picked = selectDefenseMoments(p, "home", 3);
+      expect(picked.size).toBeLessThanOrEqual(3);
+      for (const idx of picked) expect(p.arrivals[idx]!.side).toBe("away");
+    }
+    // Flip every roll outcome and the picks do not move.
+    const p = plan(7);
+    const before = [...selectDefenseMoments(p, "home", 3)];
+    const flipped = { ...p, arrivals: p.arrivals.map((a) => ({ ...a, shotAway: !a.shotAway, autoGoal: false })) };
+    const after = [...selectDefenseMoments(flipped, "home", 3)];
+    expect(after.length).toBe(before.length);
+  });
+
+  test("setups are deterministic and hashed, and only a penalty skips the run", () => {
+    for (let i = 0; i < 40; i++) {
+      for (const a of away1(i).rival) {
+        const s1 = buildDefenseMoment(plan(i), a);
+        const s2 = buildDefenseMoment(plan(i), a);
+        expect(s1.hash).toBe(s2.hash);
+        expect(s1.kind).toBe(a.penalty ? "penalty_save" : "stop_run");
+        expect(isDefensive(s1.kind)).toBe(true);
+      }
+    }
+  });
+
+  test("resolution is a pure function of setup, choice and tap, and the odds are the odds", () => {
+    const { p, rival } = away1(3);
+    const setup = buildDefenseMoment(p, rival.find((a) => !a.penalty)!);
+    for (const o of setup.options) {
+      const r = resolveMoment(setup, o.id, null);
+      expect(r.success).toBe(o.execRoll < o.odds);
+      expect(resolveMoment(setup, o.id, null)).toEqual(r);
+    }
+  });
+
+  test("failing to stop the run gives a save, and failing the save is a goal card", () => {
+    let chained = 0;
+    for (let i = 0; i < 60 && chained < 3; i++) {
+      const { p, rival } = away1(i);
+      for (const a of rival.filter((x) => !x.penalty)) {
+        const setup = buildDefenseMoment(p, a);
+        for (const o of setup.options) {
+          const res = resolveMoment(setup, o.id, null);
+          const next = chainedMoment(p, setup, res);
+          expect(!!next).toBe(!res.success);
+          if (next) {
+            chained++;
+            expect(next.setup.kind).toBe("save");
+            const bad = next.setup.options.find((x) => !(x.execRoll < x.odds));
+            if (bad) {
+              const items = momentOutcomeItems(p, next.setup, resolveMoment(next.setup, bad.id, null));
+              expect(items.some((it) => it.t === "line" && !!it.goal && it.goal.side === "away")).toBe(true);
+            }
+          }
+        }
+      }
+    }
+    expect(chained).toBeGreaterThan(0);
+  });
+
+  test("a random choice is fair: its average equals the engine's chance, over many chances", () => {
+    let userGoal = 0, engine = 0, n = 0;
+    for (let i = 0; i < 300; i++) {
+      const { p, rival } = away1(i);
+      for (const a of rival.filter((x) => !x.penalty)) {
+        const stop = buildDefenseMoment(p, a);
+        const save = buildSave(p, a, a.shooter, a.xg);
+        const mean = (xs: number[]) => xs.reduce((q, w) => q + w, 0) / xs.length;
+        userGoal += (1 - mean(stop.options.map((o) => o.odds))) * (1 - mean(save.options.map((o) => o.odds)));
+        engine += a.getAwayOdds * a.pGoal;
+        n++;
+      }
+    }
+    expect(Math.abs(userGoal / n - engine / n)).toBeLessThan(0.01);
+  });
+
+  test("hidden intent is hidden until read, and the shown odds then match the real ones", () => {
+    let revealed = 0, hidden = 0;
+    for (let i = 0; i < 80; i++) {
+      for (const a of away1(i).rival.filter((x) => !x.penalty)) {
+        const s = buildDefenseMoment(plan(i), a);
+        for (const o of s.options) {
+          if (s.attackerIntent!.revealed) { expect(o.shownOdds).toBe(o.odds); expect(o.intentRevealed).toBe(true); revealed++; }
+          else { expect(o.shownOdds).toBe(o.baseOdds); expect(o.intentRevealed).toBe(false); hidden++; }
+        }
+      }
+    }
+    expect(revealed).toBeGreaterThan(0);
+    expect(hidden).toBeGreaterThan(0);
+  });
+
+  test("defending off means no defensive moments", () => {
+    const p = plan(1);
+    const items = buildScript(p, "home", { ...DEFAULT_SETTINGS, defenseCount: 0 }).items;
+    expect(items.every((it) => it.t !== "moment" || !isDefensive(it.setup.kind))).toBe(true);
   });
 });

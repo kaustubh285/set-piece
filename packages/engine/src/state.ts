@@ -63,6 +63,9 @@ export interface Ledger {
   staff: number;
   upkeep: number;
   facilities: number;
+  /** Transfer fees paid out and received. */
+  feesOut: number;
+  feesIn: number;
 }
 
 export interface ClubState {
@@ -150,6 +153,8 @@ export interface SeasonState {
   /** Young players not yet in the first team. */
   academy: Player[];
   freeAgents: Player[];
+  /** Transfer talks this window: bids made per player, so negotiating cannot go on forever. */
+  market: { window: string; bids: Record<string, number> };
   phase: "season" | "offseason" | "sacked";
   offseason: Offseason | null;
 }

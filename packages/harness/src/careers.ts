@@ -1,6 +1,6 @@
 // Plays multi-season careers on Quick week with a sensible manager policy, to check the money,
 // the board, promotion and relegation, and player turnover all stay in a believable range.
-import { SQUAD_MAX, leagueTable, money, nextSeason, overall, promoteYouth, quickWeek, releasePlayer, renewContract, signFreeAgent, startUpgrade, userTeam, userTier, wageBill, createSeason, type SeasonState } from "@lets-fm/engine";
+import { listMarket, makeOffer, transferAsk, SQUAD_MAX, leagueTable, money, nextSeason, overall, promoteYouth, quickWeek, releasePlayer, renewContract, signFreeAgent, startUpgrade, userTeam, userTier, wageBill, createSeason, type SeasonState } from "@lets-fm/engine";
 
 const n = Number(process.argv[2] ?? 20);
 const years = Number(process.argv[3] ?? 8);
@@ -31,6 +31,22 @@ function manageOffseason(s: SeasonState): SeasonState {
         }
       }
       if (!signed) break;
+    }
+    if (process.env.TRANSFERS) {
+      // Buy the best affordable upgrade for the weakest starter, up to three a window, paying the asking price.
+      for (let n = 0; n < 3; n++) {
+        const t2 = userTeam(s);
+        const best = listMarket(s, { limit: 2000 }).filter((r) => {
+          const a = transferAsk(s, r.player.id)!;
+          if (a.blocked || a.fee > s.club.cash * 0.6 || wageBill(t2) + a.wage > s.club.wageBudget || t2.players.length >= SQUAD_MAX) return false;
+          const mine = t2.players.filter((p) => p.pos === r.player.pos).map(overall).sort((x, y) => x - y);
+          const need = { GK: 1, DF: 4, MF: 4, FW: 2 }[r.player.pos as "GK"];
+          const worstStarter = [...mine].reverse()[need - 1] ?? 0;
+          return overall(r.player) > worstStarter + 0.8;
+        }).sort((x, y) => (overall(y.player) - y.fee / 4e5) - (overall(x.player) - x.fee / 4e5))[0];
+        if (!best) break;
+        makeOffer(s, best.player.id, transferAsk(s, best.player.id)!.fee, 3);
+      }
     }
     for (const f of ["youth", "training", "medical", "stadium"] as const) if (s.club.cash > (process.env.CASH_BAR ? Number(process.env.CASH_BAR) : 600e3) * (userTier(s) === 3 ? 1 : 4)) startUpgrade(s, f);
   }

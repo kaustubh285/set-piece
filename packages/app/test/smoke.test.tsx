@@ -1,7 +1,8 @@
 import { MantineProvider } from "@mantine/core";
 import { expect, test } from "bun:test";
 import { renderToString } from "react-dom/server";
-import { DEFAULT_SETTINGS, resolveMoment, buildFinish, buildScript, createSeason, finishWeek, generateLeague, planMatch, quickWeek, userMatchInput, withTiming, type SeasonState } from "@lets-fm/engine";
+import { DEFAULT_SETTINGS, resolveMoment, buildFinish,
+  buildSave, buildScript, createSeason, finishWeek, generateLeague, planMatch, quickWeek, userMatchInput, withTiming, type SeasonState } from "@lets-fm/engine";
 import { App } from "../src/App";
 import { Hub } from "../src/Hub";
 import { ManageViewsTest } from "./helpers";
@@ -67,20 +68,27 @@ test("every kind of key moment renders, with and without timing, in 40 matches",
   for (let i = 0; i < 40; i++) {
     const t = generateLeague(`s${i}`, 16);
     const p = planMatch({ id: `s${i}`, seed: `s${i}`, home: t[3]!, away: t[7]!, userSide: "home", logEvents: true });
-    for (const item of buildScript(p, "home", { ...DEFAULT_SETTINGS, momentCount: 9 }).items) {
+    for (const item of buildScript(p, "home", { ...DEFAULT_SETTINGS, momentCount: 9, defenseCount: 9 }).items) {
       if (item.t !== "moment") continue;
       seen.add(item.setup.kind);
       for (const timing of [false, true]) {
         const html = wrap(<MomentView setup={withTiming(item.setup, timing)} intro={item.intro} homeName={p.home.name} awayName={p.away.name} onDone={noop} />);
-        expect(html).toContain({ finish: "Finish", final_ball: "Final ball", take_on: "Take-on", penalty: "Penalty" }[item.setup.kind]);
+        expect(html).toContain({ finish: "Finish", final_ball: "Final ball", take_on: "Take-on", penalty: "Penalty", stop_run: "Stop the run", save: "Save", penalty_save: "Save the penalty" }[item.setup.kind]);
       }
-      if (item.setup.kind !== "finish" && item.setup.kind !== "penalty") {
+      if (item.setup.kind === "final_ball" || item.setup.kind === "take_on") {
         const a = p.arrivals[item.arrivalIndex]!;
         expect(wrap(<MomentView setup={buildFinish(p, a, a.shooter, a.xg)} intro="x" homeName="h" awayName="a" onDone={noop} />)).toContain("Far corner");
       }
     }
   }
-  expect([...seen].sort()).toEqual(["final_ball", "finish", "penalty", "take_on"]);
+  for (const k of ["final_ball", "finish", "penalty", "stop_run", "take_on"]) expect(seen.has(k)).toBe(true);
+  // A run that is not stopped becomes a save, and that screen renders too.
+  const t0 = generateLeague("sv", 16);
+  const p0 = planMatch({ id: "sv", seed: "sv", home: t0[3]!, away: t0[7]!, userSide: "home", logEvents: true });
+  const a0 = p0.arrivals.find((a) => a.side === "away" && !a.penalty)!;
+  const sv = buildSave(p0, a0, a0.shooter, a0.xg);
+  const html = wrap(<MomentView setup={sv} intro="x" homeName="h" awayName="a" onDone={noop} />);
+  expect(has(html, "Save") && has(html, "Cover the near post") && has(html, "cannot read it") || has(html, "has read it")).toBe(true);
 });
 
 test("hidden information is not drawn on the pitch", () => {
@@ -145,8 +153,8 @@ test("club, youth and market views render real career data", () => {
   expect(has(youth, "Academy")).toBe(true);
   expect(has(youth, "Promote")).toBe(true);
   const market = wrap(<MarketView season={s} setSeason={noop} />);
-  expect(has(market, "Free agents")).toBe(true);
-  expect(has(market, "Sign")).toBe(true);
+  for (const t of ["Transfers", "Window open", "Buy from clubs", "Free agents", "Sell", "Asking", "Max fee"]) expect(has(market, t)).toBe(true);
+  expect(has(market, "Bid")).toBe(true);
 });
 
 test("the off-season shows the verdict, the leagues, and the contracts to renew", () => {

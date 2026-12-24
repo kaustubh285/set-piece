@@ -18,8 +18,8 @@ const EFFECT: Record<FacilityKey, (lv: number, s: SeasonState) => string> = {
 const attendanceCap = (s: SeasonState) => Math.round(([3000, 5000, 8000, 13000, 20000][s.club.facilities.stadium - 1] ?? 3000) * ([3, 2, 1.4, 1][userTier(s)] ?? 1));
 
 function LedgerTable({ l, title }: { l: Ledger; title: string }) {
-  const income = l.tickets + l.tv + l.sponsors + l.prize;
-  const spend = l.wages + l.staff + l.upkeep + l.facilities;
+  const income = l.tickets + l.tv + l.sponsors + l.prize + l.feesIn;
+  const spend = l.wages + l.staff + l.upkeep + l.facilities + l.feesOut;
   const row = (name: string, v: number, neg = false) => (
     <Table.Tr key={name}><Table.Td>{name}</Table.Td><Table.Td ta="right" c={neg ? "red.7" : undefined}>{neg ? "-" : ""}{money(v)}</Table.Td></Table.Tr>
   );
@@ -32,10 +32,12 @@ function LedgerTable({ l, title }: { l: Ledger; title: string }) {
           {row("TV money", l.tv)}
           {row("Sponsors", l.sponsors)}
           {row("Prize money", l.prize)}
+          {row("Players sold", l.feesIn)}
           {row("Player wages", l.wages, true)}
           {row("Staff", l.staff, true)}
           {row("Upkeep", l.upkeep, true)}
           {row("Building work", l.facilities, true)}
+          {row("Transfer fees", l.feesOut, true)}
           <Table.Tr><Table.Td fw={700}>Net</Table.Td><Table.Td ta="right" fw={700} c={income - spend < 0 ? "red.7" : "green.8"}>{money(income - spend)}</Table.Td></Table.Tr>
         </Table.Tbody>
       </Table>

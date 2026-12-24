@@ -1,8 +1,9 @@
 import { say, type LineKey } from "./commentary";
 import type { Arrival, MatchPlan } from "./match";
-import { buildMoment, chanceTier, selectMoments, type MomentResult, type MomentSetup, type Settings } from "./moments";
+import { buildDefenseMoment, buildFinish, buildMoment, buildSave, chanceTier, isDefensive, selectDefenseMoments, selectMoments, type MomentResult, type MomentSetup, type Settings } from "./moments";
 import { stream } from "./rng";
 import type { Side } from "./types";
+import { fill, LINES } from "./commentary";
 
 export type Tone = "neutral" | "chance" | "goal" | "rival" | "whistle";
 
@@ -76,6 +77,7 @@ export function autoArrivalItems(plan: MatchPlan, a: Arrival, userSide: Side): S
 /** Build the whole feed. Every arrival is rolled already, so this is pure and the score never matters. */
 export function buildScript(plan: MatchPlan, userSide: Side, settings: Settings): Script {
   const picked = selectMoments(plan, userSide, settings.momentCount);
+  const pickedDef = selectDefenseMoments(plan, userSide, settings.defenseCount ?? 0);
   const items: ScriptItem[] = [];
   const r = stream(plan.seed, "match", plan.id, "commentary", "feed");
   let halfShown = false;
@@ -100,6 +102,13 @@ export function buildScript(plan: MatchPlan, userSide: Side, settings: Settings)
       continue;
     }
     const a = plan.arrivals[e.arrival]!;
+    if (a.side !== userSide && pickedDef.has(a.index)) {
+      const setup = buildDefenseMoment(plan, a);
+      const key = (setup.kind === "stop_run" ? "stopRunIntro" : setup.kind === "save" ? "saveIntro" : "penaltyAgainstIntro") as LineKey;
+      const intro = say(key, r, { player: setup.carrierName, team: a.side === "home" ? plan.home.name : plan.away.name });
+      items.push({ t: "moment", arrivalIndex: a.index, intro, setup });
+      continue;
+    }
     if (picked.has(a.index)) {
       const setup = buildMoment(plan, a);
       const tier = chanceTier(setup.xg);
@@ -114,7 +123,25 @@ export function buildScript(plan: MatchPlan, userSide: Side, settings: Settings)
   }
   if (!halfShown) items.push({ t: "halftime" });
   items.push({ t: "fulltime" });
-  return { items, momentArrivals: [...picked].sort((x, y) => x - y) };
+  return { items, momentArrivals: [...picked, ...pickedDef].sort((x, y) => x - y) };
+}
+
+/**
+ * The moment that follows this one, if any. A final ball or take-on that works becomes a finish, and a
+ * run you fail to stop becomes a save. The caller applies the timing setting for the new kind.
+ */
+export function chainedMoment(plan: MatchPlan, setup: MomentSetup, result: MomentResult): { setup: MomentSetup; intro: string } | null {
+  if (!result.next) return null;
+  const arrival = plan.arrivals[setup.arrivalIndex]!;
+  if (setup.kind === "stop_run") {
+    const next = buildSave(plan, arrival, result.next.carrier, result.next.xg);
+    return { setup: next, intro: fill(LINES.saveIntro[0], { player: next.carrierName, team: setup.side === "home" ? plan.home.name : plan.away.name }) };
+  }
+  if (setup.kind === "final_ball" || setup.kind === "take_on") {
+    const next = buildFinish(plan, arrival, result.next.carrier, result.next.xg);
+    return { setup: next, intro: fill(LINES.finishIntro[0], { player: next.carrierName }) };
+  }
+  return null;
 }
 
 /** Lines after the user resolves a moment. A goal carries its explanation card. */
@@ -124,6 +151,28 @@ export function momentOutcomeItems(plan: MatchPlan, setup: MomentSetup, result: 
   const vars = { player: setup.carrierName, team, rival, side: "middle" };
   const tail = [result.reason, ...result.reveal].join(" ");
   const xi = (setup.side === "home" ? plan.home : plan.away).players;
+  if (isDefensive(setup.kind)) {
+    if (setup.kind === "stop_run") {
+      const text = say(result.success ? "stopRunWin" : "stopRunLose", r, vars);
+      return [{ t: "line", minute: setup.minute, text: `${text} ${tail}`, tone: result.success ? "chance" : "rival" }];
+    }
+    if (result.success) {
+      const text = say(setup.kind === "penalty_save" ? "penaltySaved" : "saveWin", r, vars);
+      return [{ t: "line", minute: setup.minute, text: `${text} ${tail}`, tone: "chance" }];
+    }
+    const goalOdds = 1 - result.odds;
+    const card: GoalCard = {
+      playerId: xi[setup.carrier]!.id,
+      minute: setup.minute,
+      side: setup.side,
+      scorer: setup.carrierName,
+      xg: setup.xg,
+      odds: goalOdds,
+      via: "moment",
+      reason: `You chose it. ${tail} The roll was ${result.roll.toFixed(2)}, over your save chance of ${result.odds.toFixed(2)}, so it went in.`,
+    };
+    return [{ t: "line", minute: setup.minute, text: `${say(setup.kind === "penalty_save" ? "penaltyScored" : "rivalGoal", r, vars)} ${tail}`, tone: "rival", goal: card }];
+  }
   if (setup.kind === "final_ball" || setup.kind === "take_on") {
     const nextName = result.next ? xi[result.next.carrier]!.name : setup.carrierName;
     const key = setup.kind === "final_ball" ? (result.success ? "finalBallWin" : "finalBallLose") : result.success ? "takeOnWin" : "takeOnLose";

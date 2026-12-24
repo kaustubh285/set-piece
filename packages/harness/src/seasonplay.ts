@@ -1,6 +1,6 @@
 // Plays whole careers three ways with the same lineup policy, so only the key moments differ:
 // quick (engine plays them), random (random options), greedy (best shown odds times payoff).
-import { DEFAULT_SETTINGS, WEEKS, autoLineup, buildFinish, buildScript, createSeason, finishWeek, leagueTable, momentOutcomeItems, planMatch, resolveMoment, setLineup, stream, userMatchInput, userTeam, type SeasonState } from "@lets-fm/engine";
+import { DEFAULT_SETTINGS, WEEKS, autoLineup, buildScript, chainedMoment, isDefensive, createSeason, finishWeek, leagueTable, momentOutcomeItems, planMatch, resolveMoment, setLineup, stream, userMatchInput, userTeam, type SeasonState } from "@lets-fm/engine";
 
 const n = Number(process.argv[2] ?? 30);
 type Policy = "quick" | "random" | "greedy";
@@ -18,11 +18,13 @@ function playWeek(s: SeasonState, policy: Policy, rng: ReturnType<typeof stream>
     let setup = item.setup;
     for (;;) {
       const visible = setup.options.filter((o) => o.visible);
-      const pick = policy === "random" ? visible[rng.int(visible.length)]! : visible.reduce((a, b) => (b.shownOdds! * b.xgMult > a.shownOdds! * a.xgMult ? b : a));
+      const defending = isDefensive(setup.kind);
+      const pick = policy === "random" ? visible[rng.int(visible.length)]! : visible.reduce((a, b) => ((defending ? b.shownOdds! > a.shownOdds! : b.shownOdds! * b.xgMult > a.shownOdds! * a.xgMult) ? b : a));
       const res = resolveMoment(setup, pick.id, null);
       for (const out of momentOutcomeItems(plan, setup, res)) if (out.t === "line" && out.goal) goals.push({ side: out.goal.side, playerId: out.goal.playerId });
-      if (setup.kind === "finish" || setup.kind === "penalty" || !res.success || !res.next) break;
-      setup = buildFinish(plan, plan.arrivals[setup.arrivalIndex]!, res.next.carrier, res.next.xg);
+      const next = chainedMoment(plan, setup, res);
+      if (!next) break;
+      setup = next.setup;
     }
   }
   return finishWeek(s, { plan, goals });

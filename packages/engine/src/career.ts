@@ -23,15 +23,19 @@ const ECON = [
   { tv: 0.6e6, sponsor: 0.3e6, price: 12, demand: 0.5, staff: 0.1e6, upkeep: 10e3, prize: 0.18e6 },
 ] as const;
 /** A player above this overall wants football at a higher level than the tier gives. */
-const CEILING = [99, 15.7, 14.65, 13.7];
+/** Where each tier's squads settle after a few seasons. Used for prices and for who buys whom. */
+export const TIER_PLATEAU = [14.5, 13.1, 12.05, 11.1];
+/** A club must keep at least this many first-team players after a sale. */
+export const SQUAD_MIN_AFTER_SALE = 17;
+export const CEILING = [99, 15.7, 14.65, 13.7];
 const CAPACITY = [3000, 5000, 8000, 13000, 20000];
 const UPGRADE_BASE: Record<FacilityKey, number> = { training: 250e3, youth: 200e3, stadium: 400e3, medical: 150e3 };
 const UPGRADE_MULT = [1, 2.2, 4.8, 10];
 export const MAX_LEVEL = 5;
 export const FACILITY_LABEL: Record<FacilityKey, string> = { training: "Training ground", youth: "Youth academy", stadium: "Stadium", medical: "Medical center" };
 
-export const emptyLedger = (): Ledger => ({ tickets: 0, tv: 0, sponsors: 0, prize: 0, wages: 0, staff: 0, upkeep: 0, facilities: 0 });
-export const ledgerNet = (l: Ledger) => l.tickets + l.tv + l.sponsors + l.prize - l.wages - l.staff - l.upkeep - l.facilities;
+export const emptyLedger = (): Ledger => ({ tickets: 0, tv: 0, sponsors: 0, prize: 0, wages: 0, staff: 0, upkeep: 0, facilities: 0, feesOut: 0, feesIn: 0 });
+export const ledgerNet = (l: Ledger) => l.tickets + l.tv + l.sponsors + l.prize + l.feesIn - l.wages - l.staff - l.upkeep - l.facilities - l.feesOut;
 
 export const wageFor = (p: Player, tier: number): number => Math.max(0.2 * WAGE_SCALE[tier]!, Math.round((WAGE_SCALE[tier]! * (overall(p) / TIER_OVR[tier]!) ** 3) / 1000) * 1000);
 export const wageBill = (team: Team): number => team.players.reduce((n, p) => n + (p.contract?.wage ?? 0), 0);
@@ -251,6 +255,7 @@ export function promoteYouth(s: SeasonState, playerId: string, years = 3): { ok:
   s.academy = s.academy.filter((x) => x.id !== playerId);
   p.contract = { wage, expires: s.year + clamp(years, 1, 4) };
   p.joinedYear = s.year;
+  p.arrivedYear = s.year;
   team.players.push(p);
   s.news.push({ year: s.year, week: s.week, kind: "youth", text: `${p.name} (${p.age}) signs a first professional contract.` });
   return { ok: true, note: `${p.name} joins the first team.` };
@@ -272,6 +277,7 @@ export function signFreeAgent(s: SeasonState, playerId: string, years = 2): { ok
   s.freeAgents = s.freeAgents.filter((x) => x.id !== playerId);
   p.contract = { wage, expires: s.year + clamp(years, 1, 4) };
   p.joinedYear = s.year;
+  p.arrivedYear = s.year;
   p.apps = 0; p.goals = 0;
   team.players.push(p);
   return { ok: true, note: `${p.name} signs for ${money(wage)} a year.` };
@@ -372,7 +378,7 @@ export function beginOffseason(s: SeasonState) {
   if (s.board.canSack && s.board.confidence <= 15) sack(s, `The board has lost faith after ${met ? "a poor financial year" : "missing the objective"}.`);
 }
 
-function ensureSquad(seed: string, team: Team, tier: number, year: number, floor: number) {
+export function ensureSquad(seed: string, team: Team, tier: number, year: number, floor: number, tag = "f") {
   const rng = stream(seed, "fill", team.id, year);
   const need: Record<Pos, number> = { GK: 2, DF: 6, MF: 6, FW: 4 };
   let i = 0;
@@ -380,7 +386,7 @@ function ensureSquad(seed: string, team: Team, tier: number, year: number, floor
     const counts: Record<Pos, number> = { GK: 0, DF: 0, MF: 0, FW: 0 };
     for (const p of team.players) counts[p.pos]++;
     const pos = (["GK", "DF", "MF", "FW"] as Pos[]).find((x) => counts[x] < need[x]) ?? (["DF", "MF", "FW"] as Pos[])[rng.int(3)]!;
-    const p = generatePlayer(seed, `${team.id}-f${year}-${i++}`, pos, TIER_QUALITY[tier]! + 0.3 + rng.normal() * 1.2);
+    const p = generatePlayer(seed, `${team.id}-${tag}${year}-${i++}`, pos, TIER_QUALITY[tier]! + 0.3 + rng.normal() * 1.2);
     p.age = 19 + rng.int(10);
     p.potential = clamp(Math.round(overall(p) + rng.next() * 1.5), 1, 20);
     p.condition = 100; p.morale = 50; p.form = 6; p.injuredWeeks = 0; p.apps = 0; p.goals = 0; p.hist = []; p.joinedYear = year;

@@ -2,7 +2,7 @@ import { Badge, Button, Card, Container, Group, Kbd, Modal, ScrollArea, Segmente
 import { useHotkeys, useMediaQuery } from "@mantine/hooks";
 import {
   LINES,
-  buildFinish,
+  chainedMoment,
   buildScript,
   clock,
   fill,
@@ -105,10 +105,9 @@ export function MatchScreen({ input, userSide, settings, onFinish }: { input: Ma
     const { setup } = pending;
     setFeed((f) => [...f, ...momentOutcomeItems(plan, setup, result)]);
     setMoments((m) => [...m, { minute: setup.minute, kind: setup.kind, choice: setup.options.find((o) => o.id === result.chosen)?.label ?? result.chosen, odds: result.odds, xg: setup.xg, success: result.success, reason: result.reason, roll: result.roll, why: result.why }]);
-    if ((setup.kind === "final_ball" || setup.kind === "take_on") && result.next) {
-      const arrival = plan.arrivals[setup.arrivalIndex]!;
-      const finish = withTiming(buildFinish(plan, arrival, result.next.carrier, result.next.xg), settings.timing.finish);
-      setPending({ setup: finish, intro: fill(LINES.finishIntro[0], { player: finish.carrierName }) });
+    const chained = chainedMoment(plan, setup, result);
+    if (chained) {
+      setPending({ setup: withTiming(chained.setup, settings.timing[chained.setup.kind]), intro: chained.intro });
     } else {
       setPending(null);
     }

@@ -134,6 +134,41 @@ export const LINES = {
     "The pass is read and the danger is gone.",
     "Intercepted, and {rival} clear their lines.",
   ],
+  stopRunIntro: [
+    "{player} is clear of the midfield and running at your back line.",
+    "Danger! {player} breaks through and your defence has to decide.",
+    "{team} spring forward and {player} is on the ball with space ahead.",
+  ],
+  stopRunWin: [
+    "Stopped! The danger is cleared and {team} have nothing to show for it.",
+    "Your defender gets it right, and the move dies on the edge of the box.",
+    "{player} is shut out, and the ball is yours.",
+  ],
+  stopRunLose: [
+    "He is through! {player} has space and a shot is coming.",
+    "Beaten. {player} gets past and lines up the goal.",
+    "The defender is wrong-footed, and now it is down to the keeper.",
+  ],
+  saveIntro: [
+    "{player} shoots! It is down to your keeper.",
+    "{player} has a clear sight of goal and pulls the trigger.",
+    "{team} have a chance, and {player} will not pass it up.",
+  ],
+  saveWin: [
+    "Saved! Your keeper makes the right call.",
+    "What a stop, and {team} are denied.",
+    "{player} is beaten by the keeper, and the danger is gone.",
+  ],
+  penaltyAgainstIntro: [
+    "PENALTY to {team}! {player} places the ball on the spot.",
+    "The referee points to the spot. {player} will take it for {team}.",
+    "A penalty against you. {player} steps up, and your keeper has to choose.",
+  ],
+  penaltySaved: [
+    "Penalty saved! Your keeper goes the right way.",
+    "{player} sees it kept out, and your keeper is the hero.",
+    "Saved from the spot, and {team} are furious.",
+  ],
 } as const;
 
 export type LineKey = keyof typeof LINES;

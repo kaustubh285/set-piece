@@ -101,12 +101,20 @@ export function SettingsView({ season, settings, setSettings, onNewCareer }: { s
         <SegmentedControl fullWidth value={choice} onChange={(v) => setSettings({ ...settings, momentCount: v === "few" ? 3 : v === "many" ? 9 : 5 })} data={[{ label: "2 to 3", value: "few" }, { label: "4 to 6", value: "normal" }, { label: "8 to 10", value: "many" }]} />
       </Card>
       <Card withBorder padding="md">
+        <Title order={5} mb="xs">Defending moments per match</Title>
+        <SegmentedControl fullWidth value={String(settings.defenseCount)} onChange={(v) => setSettings({ ...settings, defenseCount: Number(v) })} data={[{ label: "Off", value: "0" }, { label: "1 to 2", value: "2" }, { label: "3 to 4", value: "4" }, { label: "6 or more", value: "7" }]} />
+        <Text size="xs" c="dimmed" mt="xs">Picked from the rival's most dangerous chances. Your keeper and defenders supply the skill.</Text>
+      </Card>
+      <Card withBorder padding="md">
         <Title order={5} mb="xs">Timing tap</Title>
         <Stack gap="xs">
           <Switch label="Finishes" checked={t.finish} onChange={(e) => setSettings({ ...settings, timing: { ...t, finish: e.currentTarget.checked } })} />
           <Switch label="Penalties" checked={t.penalty} onChange={(e) => setSettings({ ...settings, timing: { ...t, penalty: e.currentTarget.checked } })} />
           <Switch label="Final balls" checked={t.final_ball} onChange={(e) => setSettings({ ...settings, timing: { ...t, final_ball: e.currentTarget.checked } })} />
           <Switch label="Take-ons" checked={t.take_on} onChange={(e) => setSettings({ ...settings, timing: { ...t, take_on: e.currentTarget.checked } })} />
+          <Switch label="Stop the run" checked={t.stop_run} onChange={(e) => setSettings({ ...settings, timing: { ...t, stop_run: e.currentTarget.checked } })} />
+          <Switch label="Saves" checked={t.save} onChange={(e) => setSettings({ ...settings, timing: { ...t, save: e.currentTarget.checked } })} />
+          <Switch label="Penalties against" checked={t.penalty_save} onChange={(e) => setSettings({ ...settings, timing: { ...t, penalty_save: e.currentTarget.checked } })} />
         </Stack>
         <Text size="xs" c="dimmed" mt="xs">With timing off, the committed roll decides at the odds you are shown.</Text>
       </Card>

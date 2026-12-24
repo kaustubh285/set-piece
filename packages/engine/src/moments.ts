@@ -3,7 +3,9 @@ import { finishingOf } from "./ratings";
 import { stream } from "./rng";
 import type { Player, Side } from "./types";
 
-export type MomentKind = "final_ball" | "finish" | "take_on" | "penalty";
+export type MomentKind = "final_ball" | "finish" | "take_on" | "penalty" | "stop_run" | "save" | "penalty_save";
+/** Defensive moments are the rival's chances. Success means you stopped them. */
+export const isDefensive = (k: MomentKind): boolean => k === "stop_run" || k === "save" || k === "penalty_save";
 export type Comfort = "comfortable" | "stretching" | "beyond";
 export type ChanceTier = "half" | "chance" | "good" | "big";
 
@@ -16,11 +18,17 @@ export const CHANCE_LABEL: Record<ChanceTier, string> = { half: "Half chance", c
 export interface Settings {
   /** Key moments per match. 2 to 3, 4 to 6 or 8 to 10 in the design doc. */
   momentCount: number;
+  /** Defensive moments per match, picked from the rival's best chances. 0 turns them off. */
+  defenseCount: number;
   /** Timing tap per moment type. */
-  timing: { finish: boolean; final_ball: boolean; take_on: boolean; penalty: boolean };
+  timing: Record<MomentKind, boolean>;
 }
 
-export const DEFAULT_SETTINGS: Settings = { momentCount: 5, timing: { finish: true, final_ball: false, take_on: false, penalty: true } };
+export const DEFAULT_SETTINGS: Settings = {
+  momentCount: 5,
+  defenseCount: 2,
+  timing: { finish: true, final_ball: false, take_on: false, penalty: true, stop_run: false, save: true, penalty_save: true },
+};
 
 export interface ScenePlayer {
   id: string;
@@ -77,8 +85,14 @@ export interface MomentSetup {
   keeper?: { lean: "near" | "far" | "set"; rushing: boolean; revealed: boolean };
   /** Take-on only: which way the defender is leaning, and whether you have read it. */
   defender?: { lean: "inside" | "outside" | "set"; revealed: boolean };
-  /** Penalty only: the keeper's scouted tendencies (always shown) and the committed dive. */
+  /** Penalty only: the keeper's scouted tendencies (always shown) and the committed dive. For a penalty against you, the tendencies are the taker's and "dive" is where he places it. */
   penalty?: { tendency: { left: number; center: number; right: number }; dive: "left" | "center" | "right"; revealed: boolean };
+  /** Defending: the player of yours who makes the decision, so the screen can name them. */
+  defenderName?: string;
+  /** Stop the run: what the attacker means to do, the scouted habits (always shown), and whether your defender has read it. */
+  attackerIntent?: { intent: "drive" | "pass" | "hold"; tendency: Record<"drive" | "pass" | "hold", number>; revealed: boolean };
+  /** Save: where the shooter means to put it, the scouted habits, and whether your keeper has read it. */
+  shooterIntent?: { intent: "near" | "far" | "chip"; tendency: Record<"near" | "far" | "chip", number>; revealed: boolean };
   /** Hash of the setup, rolls included, taken before the screen gets it. */
   hash: string;
 }
@@ -333,7 +347,7 @@ export function buildPenalty(plan: MatchPlan, arrival: Arrival): MomentSetup {
   const tendency = { left: w[0]! / total, center: w[1]! / total, right: w[2]! / total };
   const dive = (["left", "center", "right"] as const)[r.weighted(w)]!;
   const revealed = reading(taker) >= 8 + 8 * r.next();
-  const SAME = 0.6;
+  const SAME = 0.7;
   const OTHER = (3 - SAME) / 2; // equal weight over three guesses averages to the base price
   const defs = [
     { id: "left", label: "Place it left", detail: "Low to the corner", need: 9 },
@@ -342,7 +356,7 @@ export function buildPenalty(plan: MatchPlan, arrival: Arrival): MomentSetup {
   ] as const;
   const options: MomentOption[] = defs.map((d) => {
     const comfort = comfortOf(taker.attrs.composure, d.need);
-    const cm = comfortMult[comfort];
+    const cm = comfortMult[comfort] / COMFORT_NORM;
     const p = tendency[d.id];
     const odds = clamp(arrival.pGoal * (dive === d.id ? SAME : OTHER) * cm, 0.05, 0.97);
     // The honest price before the dive is known: the tendency is the keeper's real dive distribution.
@@ -405,10 +419,13 @@ export function explainMiss(setup: MomentSetup, opt: MomentOption, odds: number,
   if ((setup.kind === "finish" || setup.kind === "penalty") && setup.xg < 0.3) {
     why.push(`${CHANCE_LABEL[chanceTier(setup.xg)]} (xG ${setup.xg.toFixed(2)}). Most of these do not go in.`);
   }
+  if ((setup.kind === "save" || setup.kind === "penalty_save") && setup.xg >= 0.3) {
+    why.push(`${CHANCE_LABEL[chanceTier(setup.xg)]} (xG ${setup.xg.toFixed(2)}). Even the right call only saves about ${whole(odds)} in 100 of these.`);
+  }
   const gap = whole(opt.execRoll) - whole(odds);
   const closeness = gap <= 8 ? "a near miss" : gap <= 25 ? "a clear miss" : "it was never close";
   const luck = `Roll ${whole(opt.execRoll)}, needed under ${whole(odds)}: ${closeness}.`;
-  if (why.length === 0) why.push(`Nothing went wrong. At ${whole(odds)}%, about ${100 - whole(odds)} in 100 tries miss, and this was one.`);
+  if (why.length === 0) why.push(`Nothing went wrong. At ${whole(odds)}%, about ${100 - whole(odds)} in 100 tries ${isDefensive(setup.kind) ? "fail" : "miss"}, and this was one.`);
   why.push(luck);
   return why;
 }
@@ -424,6 +441,20 @@ export function resolveMoment(setup: MomentSetup, optionId: string, tap: Tap | n
   const why = success ? [] : explainMiss(setup, opt, odds, tm);
   const shown = opt.shownOdds;
   const tapNote = setup.timing.enabled && tap ? (tm > 1 ? " Perfect timing." : tm < 1 ? " The timing was off." : " Good timing.") : "";
+
+  if (isDefensive(setup.kind)) {
+    const stopRun = setup.kind === "stop_run";
+    const reason = success
+      ? `${opt.label} at ${pct}, and ${stopRun ? "you stop the move" : "it is saved"}.${tapNote}`
+      : `${opt.label} at ${pct}, and ${stopRun ? "they get through" : "it goes in"}.${tapNote}`;
+    const extra = setup.penalty ? [`It was placed ${setup.penalty.dive}.`] : [];
+    return {
+      success, chosen: opt.id, odds, roll: opt.execRoll, timingMult: tm, reason, shown, why,
+      reveal: [`Reveal: ${opt.hidden}.`, ...extra],
+      // Failing to stop the run lets the attacker shoot, and that shot becomes a save to make.
+      next: stopRun && !success ? { carrier: setup.carrier, xg: setup.xg } : undefined,
+    };
+  }
 
   if (setup.kind === "finish" || setup.kind === "penalty") {
     const reason = success
@@ -459,12 +490,26 @@ export function resolveMoment(setup: MomentSetup, optionId: string, tap: Tap | n
  * auto scoreline, so every setup can be committed before kickoff.
  */
 export function selectMoments(plan: MatchPlan, userSide: Side, count: number): Set<number> {
+  return pickMoments(plan, userSide, count, true);
+}
+
+/**
+ * The same director for the rival's chances. It looks only at how dangerous a chance is, the
+ * clock and the score, never at whether the engine's own roll let a shot through, so picking a
+ * chance cannot favor either result.
+ */
+export function selectDefenseMoments(plan: MatchPlan, userSide: Side, count: number): Set<number> {
+  return pickMoments(plan, userSide === "home" ? "away" : "home", count, false);
+}
+
+function pickMoments(plan: MatchPlan, side: Side, count: number, shotBump: boolean): Set<number> {
+  const userSide = side;
   const score = { home: 0, away: 0 };
   const scored: { index: number; value: number; half: 0 | 1 }[] = [];
   for (const a of plan.arrivals) {
-    if (a.side === userSide) {
+    if (a.side === side) {
       const diff = score[userSide] - score[userSide === "home" ? "away" : "home"];
-      const value = (a.xg + (a.shotAway ? 0.02 : 0)) ** 1.5 * (0.7 + 0.6 * (a.minute / 90)) * (1 / (1 + 0.5 * Math.abs(diff)));
+      const value = (a.xg + (shotBump && a.shotAway ? 0.02 : 0)) ** 1.5 * (0.7 + 0.6 * (a.minute / 90)) * (1 / (1 + 0.5 * Math.abs(diff)));
       scored.push({ index: a.index, value, half: a.minute < 45 ? 0 : 1 });
     }
     if (a.autoGoal) score[a.side]++;
@@ -497,4 +542,230 @@ export function buildMoment(plan: MatchPlan, arrival: Arrival): MomentSetup {
     case "take_on": return buildTakeOn(plan, arrival);
     default: return buildFinalBall(plan, arrival);
   }
+}
+
+
+// ---------------------------------------------------------------------------------------------
+// Defending. Each of these is the mirror of an attacking moment, with one rule kept throughout:
+// an option's odds, averaged over what the rival might do, equal what the engine would have
+// rolled. Reading the play and picking well beats autoplay, and a blind guess does not.
+// ---------------------------------------------------------------------------------------------
+
+type Triple = [number, number, number];
+const INTENT_W: Triple = [0.35, 0.35, 0.3];
+
+/** Scouted habits of a rival: random around the average, and honest, because the committed intent is drawn from them. */
+function habits(r: ReturnType<typeof stream>): Triple {
+  const w = [0.2 + 0.6 * r.next(), 0.2 + 0.6 * r.next(), 0.2 + 0.6 * r.next()];
+  const t = w[0]! + w[1]! + w[2]!;
+  return [w[0]! / t, w[1]! / t, w[2]! / t];
+}
+
+/** The reading skill of a defender and of a keeper. */
+const readingDef = (p: Player) => (p.attrs.positioning + p.attrs.vision) / 2;
+const readingKeeper = (p: Player) => (p.attrs.composure + p.attrs.reflexes) / 2;
+
+/**
+ * How much each option multiplies the rival's chance of getting away, for each intent.
+ * Every row averages 1 across the average intent mix, and every column averages 1 across options,
+ * so no option is better than another unless you know what he will do.
+ */
+const STOP_M: Record<string, Triple> = {
+  tackle: [1.35, 1.05, 0.5],
+  jockey: [0.65, 1.35, 1.0],
+  intercept: [1.0, 0.6, 1.5],
+  drop: [1.0, 1.0, 1.0],
+};
+/** The same for a shot: how an option multiplies the chance it goes in, for shooter intents near, far, chip. */
+const SAVE_M: Record<string, Triple> = {
+  near: [0.65, 1.55, 0.77],
+  far: [1.55, 0.65, 0.77],
+  rush: [0.8, 0.8, 1.47],
+  set: [1.0, 1.0, 1.0],
+};
+
+/** Pull every multiplier toward 1 so that reading the play matters, without deciding the chance. Row and column averages stay 1. */
+const SPREAD = 0.55;
+const damp = (t: Triple): Triple => [1 + SPREAD * (t[0] - 1), 1 + SPREAD * (t[1] - 1), 1 + SPREAD * (t[2] - 1)];
+const mix = (m: Triple, p: Triple) => m[0] * p[0] + m[1] * p[1] + m[2] * p[2];
+
+/**
+ * Which kind of defensive moment a rival chance becomes. It never looks at the engine's roll: every
+ * open-play chance starts as a run to stop, and a shot to save only follows if the run is not stopped.
+ */
+export function defenseKindFor(_plan: MatchPlan, arrival: Arrival): MomentKind {
+  return arrival.penalty ? "penalty_save" : "stop_run";
+}
+
+export function buildDefenseMoment(plan: MatchPlan, arrival: Arrival): MomentSetup {
+  return defenseKindFor(plan, arrival) === "penalty_save" ? buildPenaltySave(plan, arrival) : buildStopRun(plan, arrival);
+}
+
+/** Average comfort multiplier across a typical squad. Dividing by it keeps comfort from being a free edge when defending. */
+const COMFORT_NORM = 1.03;
+
+const userXi = (plan: MatchPlan, arrival: Arrival) => xiOf(plan, arrival.side === "home" ? "away" : "home");
+const keeperIdx = (xi: Player[]) => Math.max(0, xi.findIndex((p) => p.pos === "GK"));
+
+/** Stop the run: the rival is through on you and has not shot yet. */
+export function buildStopRun(plan: MatchPlan, arrival: Arrival): MomentSetup {
+  const r = stream(plan.seed, "match", plan.id, "moment", arrival.index, "stop_run");
+  const att = xiOf(plan, arrival.side);
+  const mine = userXi(plan, arrival);
+  const attacker = att[arrival.shooter]!;
+  const pool = mine.map((_, i) => i).filter((i) => mine[i]!.pos === "DF" || mine[i]!.pos === "MF");
+  const defIdx = pool[r.weighted(pool.map((i) => (mine[i]!.pos === "DF" ? 2 : 1) * mine[i]!.attrs.tackling ** 2))]!;
+  const defender = mine[defIdx]!;
+  const tendency = habits(r);
+  const intent = (["drive", "pass", "hold"] as const)[r.weighted(tendency)]!;
+  const revealed = readingDef(defender) >= 6 + 9 * r.next();
+  const g = arrival.getAwayOdds;
+  const iIdx = ["drive", "pass", "hold"].indexOf(intent);
+  const shotOdds = goalOdds(arrival.xg, finishingOf(attacker), arrival.finishAdj.keeper, arrival.finishAdj.fatigue);
+
+  const defs = [
+    { id: "tackle", label: "Step in and tackle", detail: "Win it now, or be beaten", attr: "tackling", need: 12, hidden: ["they drove straight at you and went past the lunge", "they played it off before you arrived", "they stopped to shield it and you took it cleanly"] },
+    { id: "jockey", label: "Stand him up", detail: "Delay him, do not dive in", attr: "positioning", need: 8, hidden: ["they ran at you and you held your ground", "they slipped the pass while you stood off", "they waited it out and you gave them time"] },
+    { id: "intercept", label: "Cut out the pass", detail: "Read it and step across", attr: "vision", need: 12, hidden: ["they kept it and ran past your gamble", "you read the pass and stepped across", "they held it and you were out of position"] },
+    { id: "drop", label: "Drop off and cover", detail: "Safe, but it gives them room", attr: "positioning", need: 6, hidden: ["they ran at you, but you had cover", "they played the pass into the space you left", "they waited, and you had time to set"] },
+  ] as const;
+  const options: MomentOption[] = defs.map((d) => {
+    const m = damp(STOP_M[d.id]!);
+    const skill = defender.attrs[d.attr];
+    const comfort = comfortOf(skill, d.need);
+    const cm = comfortMult[comfort] / COMFORT_NORM;
+    const stop = (mult: number) => clamp((1 - clamp(g * mult, 0, 0.97)) * cm, 0.03, 0.95);
+    const odds = stop(m[iIdx]!);
+    const expected = stop(mix(m, tendency));
+    return {
+      id: d.id, label: d.label, detail: d.detail, comfort,
+      visible: true,
+      shownOdds: revealed ? odds : expected,
+      intentRevealed: revealed,
+      odds, execRoll: r.next(),
+      xgMult: 1, chanceXg: arrival.xg, shotOdds,
+      hidden: d.hidden[iIdx]!,
+      baseOdds: expected,
+      skill: { attr: d.attr, have: skill, need: d.need },
+    };
+  });
+  const scene: ScenePlayer[] = [
+    { id: "carrier", name: attacker.name, role: "carrier", x: 50, y: 44 },
+    { id: "d", name: defender.name, role: "defender", x: 50, y: 30 },
+    { id: "gk", name: "Keeper", role: "keeper", x: 50, y: 4 },
+  ];
+  const timing = { enabled: false, target: 0.3 + 0.4 * r.next(), window: clamp((0.06 + 0.012 * defender.attrs.composure) * arrival.finishAdj.fatigue, 0.08, 0.35) };
+  const body = {
+    kind: "stop_run" as const, arrivalIndex: arrival.index, minute: arrival.minute, side: arrival.side, carrier: arrival.shooter, carrierName: attacker.name,
+    xg: arrival.xg, scene, options, timing, defenderName: defender.name,
+    attackerIntent: { intent, tendency: { drive: tendency[0], pass: tendency[1], hold: tendency[2] }, revealed },
+  };
+  return { ...body, hash: hashSetup(body) };
+}
+
+/** Save: the rival has the shot. The keeper decides where to be. */
+export function buildSave(plan: MatchPlan, arrival: Arrival, shooterIdx: number, rawXg: number): MomentSetup {
+  const xg = Math.min(0.85, rawXg);
+  const r = stream(plan.seed, "match", plan.id, "moment", arrival.index, "save", shooterIdx);
+  const att = xiOf(plan, arrival.side);
+  const mine = userXi(plan, arrival);
+  const shooter = att[shooterIdx]!;
+  const gkI = keeperIdx(mine);
+  const keeper = mine[gkI]!;
+  const tendency = habits(r);
+  const intent = (["near", "far", "chip"] as const)[r.weighted(tendency)]!;
+  const revealed = readingKeeper(keeper) >= 7 + 8 * r.next();
+  const iIdx = ["near", "far", "chip"].indexOf(intent);
+  const baseP = goalOdds(xg, finishingOf(shooter), arrival.finishAdj.keeper, arrival.finishAdj.fatigue);
+
+  const defs = [
+    { id: "near", label: "Cover the near post", detail: "Narrow the angle on the short side", need: 9, hidden: ["they went for the near post and you were there", "they went far post and you were beaten", "they chipped it over you"] },
+    { id: "far", label: "Cover the far post", detail: "Stay wide of the short side", need: 11, hidden: ["they went near post and you were beaten", "they went far post and you were there", "they chipped it over you"] },
+    { id: "rush", label: "Come off your line", detail: "Close the shooter down, risk the chip", need: 12, hidden: ["they hit it at you and you closed the angle", "they hit it at you and you closed the angle", "they chipped it over you as you came"] },
+    { id: "set", label: "Stay big in the middle", detail: "Safe, no big gamble", need: 6, hidden: ["they picked a corner and you stayed central", "they picked a corner and you stayed central", "they chipped it, but you were set"] },
+  ] as const;
+  const options: MomentOption[] = defs.map((d) => {
+    const m = damp(SAVE_M[d.id]!);
+    const skill = keeper.attrs.reflexes;
+    const comfort = comfortOf(skill, d.need);
+    const cm = comfortMult[comfort] / COMFORT_NORM;
+    const save = (mult: number) => clamp(1 - clamp((baseP * mult) / cm, 0.02, 0.97), 0.03, 0.97);
+    const odds = save(m[iIdx]!);
+    const expected = save(mix(m, tendency));
+    return {
+      id: d.id, label: d.label, detail: d.detail, comfort,
+      visible: true,
+      shownOdds: revealed ? odds : expected,
+      intentRevealed: revealed,
+      odds, execRoll: r.next(),
+      xgMult: 1, chanceXg: xg, shotOdds: null,
+      hidden: d.hidden[iIdx]!,
+      baseOdds: expected,
+      skill: { attr: "reflexes", have: skill, need: d.need },
+    };
+  });
+  const scene: ScenePlayer[] = [
+    { id: "carrier", name: shooter.name, role: "carrier", x: 50, y: 44 },
+    { id: "d1", name: "Defender", role: "defender", x: 38, y: 24 },
+    { id: "d2", name: "Defender", role: "defender", x: 62, y: 28 },
+    { id: "gk", name: keeper.name, role: "keeper", x: 50, y: 4 },
+  ];
+  const timing = { enabled: false, target: 0.3 + 0.4 * r.next(), window: clamp((0.06 + 0.012 * keeper.attrs.composure) * arrival.finishAdj.fatigue * 0.95, 0.08, 0.35) };
+  const body = {
+    kind: "save" as const, arrivalIndex: arrival.index, minute: arrival.minute, side: arrival.side, carrier: shooterIdx, carrierName: shooter.name,
+    xg, scene, options, timing, defenderName: keeper.name,
+    shooterIntent: { intent, tendency: { near: tendency[0], far: tendency[1], chip: tendency[2] }, revealed },
+  };
+  return { ...body, hash: hashSetup(body) };
+}
+
+/** Penalty against you: guess the dive against the taker's scouted habits. */
+export function buildPenaltySave(plan: MatchPlan, arrival: Arrival): MomentSetup {
+  const r = stream(plan.seed, "match", plan.id, "moment", arrival.index, "penalty_save");
+  const att = xiOf(plan, arrival.side);
+  const mine = userXi(plan, arrival);
+  const taker = att[arrival.shooter]!;
+  const keeper = mine[keeperIdx(mine)]!;
+  const w = [0.2 + 0.5 * r.next(), 0.05 + 0.15 * r.next(), 0.2 + 0.5 * r.next()];
+  const total = w[0]! + w[1]! + w[2]!;
+  const tendency = { left: w[0]! / total, center: w[1]! / total, right: w[2]! / total };
+  const placement = (["left", "center", "right"] as const)[r.weighted(w)]!;
+  const revealed = readingKeeper(keeper) >= 8 + 8 * r.next();
+  const SAME = 0.7;
+  const OTHER = (3 - SAME) / 2;
+  const defs = [
+    { id: "left", label: "Dive left", detail: "Commit to the left-hand corner", need: 9 },
+    { id: "center", label: "Stay central", detail: "Hold your ground", need: 6 },
+    { id: "right", label: "Dive right", detail: "Commit to the right-hand corner", need: 9 },
+  ] as const;
+  const options: MomentOption[] = defs.map((d) => {
+    const skill = keeper.attrs.reflexes;
+    const comfort = comfortOf(skill, d.need);
+    const cm = comfortMult[comfort] / COMFORT_NORM;
+    const p = tendency[d.id];
+    const goal = (mult: number) => clamp((arrival.pGoal * mult) / cm, 0.03, 0.97);
+    const odds = 1 - goal(placement === d.id ? SAME : OTHER);
+    const expected = 1 - goal(p * SAME + (1 - p) * OTHER);
+    return {
+      id: d.id, label: d.label, detail: d.detail, comfort,
+      visible: true,
+      shownOdds: revealed ? odds : expected,
+      intentRevealed: revealed,
+      odds, execRoll: r.next(),
+      xgMult: 1, chanceXg: arrival.xg, shotOdds: null,
+      hidden: placement === d.id ? "you guessed right and went the way it was placed" : `it was placed ${placement}`,
+      baseOdds: expected,
+      skill: { attr: "reflexes", have: skill, need: d.need },
+    };
+  });
+  const scene: ScenePlayer[] = [
+    { id: "carrier", name: taker.name, role: "carrier", x: 50, y: 24 },
+    { id: "gk", name: keeper.name, role: "keeper", x: 50, y: 2 },
+  ];
+  const timing = { enabled: false, target: 0.3 + 0.4 * r.next(), window: clamp((0.06 + 0.012 * keeper.attrs.composure) * arrival.finishAdj.fatigue * 0.95, 0.08, 0.35) };
+  const body = {
+    kind: "penalty_save" as const, arrivalIndex: arrival.index, minute: arrival.minute, side: arrival.side, carrier: arrival.shooter, carrierName: taker.name,
+    xg: arrival.xg, scene, options, timing, defenderName: keeper.name, penalty: { tendency, dive: placement, revealed },
+  };
+  return { ...body, hash: hashSetup(body) };
 }

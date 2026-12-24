@@ -37,6 +37,8 @@ export interface Player {
   apps?: number;
   goals?: number;
   joinedYear?: number;
+  /** The season he last arrived by signing, transfer or promotion. Not set for the starting squad. */
+  arrivedYear?: number;
   fromAcademy?: boolean;
   /** Overall at the end of each season, for the growth view. */
   hist?: { year: number; ovr: number }[];
