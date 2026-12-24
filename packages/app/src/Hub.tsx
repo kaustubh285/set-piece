@@ -71,7 +71,7 @@ function Shortcuts({ opened, onClose }: { opened: boolean; onClose: () => void }
 
 const kindColor = { result: "blue", injury: "red", development: "green", board: "yellow", season: "grape", money: "orange", youth: "teal" } as const;
 
-function Inbox({ season, setSeason, onPlay }: { season: SeasonState; setSeason: (s: SeasonState) => void; onPlay: () => void }) {
+function Inbox({ season, setSeason, onPlay, goTo }: { season: SeasonState; setSeason: (s: SeasonState) => void; onPlay: () => void; goTo: (t: Tab) => void }) {
   const fixture = userFixture(season);
   const me = userTeam(season);
   const over = season.phase === "offseason";
@@ -120,7 +120,7 @@ function Inbox({ season, setSeason, onPlay }: { season: SeasonState; setSeason: 
           <Text size="xs" c="dimmed" mt="xs">Space also plays the match. Quick week lets your assistant pick the XI and the engine play your match, with no key moments.</Text>
         </Card>
       )}
-      {over && <OffseasonView season={season} setSeason={setSeason} />}
+      {over && <OffseasonView season={season} setSeason={setSeason} goTo={goTo} />}
 
       <Card withBorder padding="md">
         <Group justify="space-between" mb="xs" wrap="wrap">
@@ -161,7 +161,7 @@ export function Hub({ season, setSeason, settings, setSettings, onPlay, onNewCar
   };
   const content = (
     <>
-      {tab === "Inbox" && <Inbox season={season} setSeason={setSeason} onPlay={onPlay} />}
+      {tab === "Inbox" && <Inbox season={season} setSeason={setSeason} onPlay={onPlay} goTo={setTab} />}
       {tab === "Squad" && <SquadView season={season} setSeason={setSeason} />}
       {tab === "Tactics" && <TacticsView season={season} setSeason={setSeason} />}
       {tab === "Training" && <TrainingView season={season} setSeason={setSeason} />}

@@ -1,17 +1,57 @@
-import { Alert, Badge, Button, Card, Group, Kbd, SegmentedControl, SimpleGrid, Stack, Table, Text, Title } from "@mantine/core";
+import { Alert, Badge, Button, Card, Group, Kbd, Progress, SegmentedControl, SimpleGrid, Stack, Table, Text, Title } from "@mantine/core";
 import { useSpace } from "./keys";
-import { TIER_NAMES, money, nextSeason, ord, overall, releasePlayer, renewContract, renewalAsk, userTeam, wageBill, type SeasonState } from "@lets-fm/engine";
+import { TIER_NAMES, checklistProgress, money, nextSeason, offseasonChecklist, ord, overall, releasePlayer, renewContract, renewalAsk, userTeam, wageBill, type OffseasonStep, type SeasonState } from "@lets-fm/engine";
 import { useState } from "react";
 import { act } from "./act";
 
-export function OffseasonView({ season, setSeason }: { season: SeasonState; setSeason: (s: SeasonState) => void }) {
+const STATUS: Record<OffseasonStep["status"], { color: string; label: string }> = {
+  done: { color: "green", label: "Done" },
+  todo: { color: "yellow", label: "To do" },
+  warn: { color: "red", label: "Check" },
+  info: { color: "gray", label: "Optional" },
+};
+
+/** What still needs a decision, worked out from the squad as it will be when the season starts. */
+function Checklist({ steps, goTo }: { steps: OffseasonStep[]; goTo?: (tab: NonNullable<OffseasonStep["tab"]>) => void }) {
+  const { done, total } = checklistProgress(steps);
+  return (
+    <Card withBorder padding="md" data-testid="offseason-checklist">
+      <Group justify="space-between" mb={4}>
+        <Title order={5}>Before the new season</Title>
+        <Text size="sm" c="dimmed">{done} of {total} settled</Text>
+      </Group>
+      <Progress value={total ? (100 * done) / total : 100} color={done === total ? "green" : "yellow"} size="sm" mb="sm" />
+      <Stack gap="xs">
+        {steps.map((st) => (
+          <Group key={st.id} wrap="nowrap" align="flex-start" gap="sm">
+            <Badge variant="light" color={STATUS[st.status].color} miw={72}>{STATUS[st.status].label}</Badge>
+            <div style={{ flex: 1 }}>
+              <Text size="sm" fw={600}>{st.title}</Text>
+              <Text size="sm" c="dimmed">{st.detail}</Text>
+            </div>
+            {st.tab && st.status !== "done" && goTo && <Button size="compact-xs" variant="default" onClick={() => goTo(st.tab!)}>Open {st.tab}</Button>}
+          </Group>
+        ))}
+      </Stack>
+    </Card>
+  );
+}
+
+export function OffseasonView({ season, setSeason, goTo }: { season: SeasonState; setSeason: (s: SeasonState) => void; goTo?: (tab: "Club" | "Youth" | "Market") => void }) {
   const o = season.offseason!;
   const sum = o.summary;
   const me = userTeam(season);
   const [years, setYears] = useState("2");
   const [note, setNote] = useState("");
   const pending = o.expiring.filter((id) => !o.renewed.includes(id) && me.players.some((p) => p.id === id));
-  const go = () => setSeason(nextSeason(season));
+  const steps = offseasonChecklist(season);
+  const open = steps.filter((x) => x.status === "todo" || x.status === "warn");
+  // With open items the first press only asks. A second press starts the season, so Space cannot skip decisions by accident.
+  const [armed, setArmed] = useState(false);
+  const go = () => {
+    if (open.length > 0 && !armed) { setArmed(true); return; }
+    setSeason(nextSeason(season));
+  };
   useSpace(go);
   return (
     <Stack gap="md">
@@ -30,6 +70,8 @@ export function OffseasonView({ season, setSeason }: { season: SeasonState; setS
         </Group>
         <Text size="sm" mt="xs">Board confidence {Math.round(sum.confidenceBefore)} to {Math.round(sum.confidenceAfter)}. Season profit {money(sum.profit)}, including {money(sum.prize)} prize money.</Text>
       </Card>
+
+      <Checklist steps={steps} goTo={goTo} />
 
       <Card withBorder padding="md">
         <Title order={5} mb="xs">Around the leagues</Title>
@@ -86,8 +128,13 @@ export function OffseasonView({ season, setSeason }: { season: SeasonState; setS
         <Text size="xs" c="dimmed" mt="xs">A player who is unhappy, or who is too good for this tier, will refuse. The Youth tab has your academy and the Market tab has free agents. Do those before you start the season.</Text>
       </Card>
 
-      <Button size="md" onClick={go} rightSection={<Kbd visibleFrom="sm">Space</Kbd>}>
-        Start season {season.year + 1}{pending.length > 0 ? ` (${pending.length} unrenewed will leave)` : ""}
+      {armed && open.length > 0 && (
+        <Alert color="yellow" title={`${open.length} ${open.length === 1 ? "thing is" : "things are"} still open`}>
+          {open.map((x) => x.title).join(", ")}. Press again to start the season anyway.
+        </Alert>
+      )}
+      <Button size="md" color={armed && open.length > 0 ? "red" : undefined} onClick={go} rightSection={<Kbd visibleFrom="sm">Space</Kbd>}>
+        {armed && open.length > 0 ? "Start anyway" : `Start season ${season.year + 1}`}{!armed && pending.length > 0 ? ` (${pending.length} unrenewed will leave)` : ""}
       </Button>
     </Stack>
   );

@@ -210,3 +210,13 @@ test("the shell shows status, form and shortcuts on every tab", () => {
   expect(has(html, "Strength (best XI)")).toBe(true);
   expect(has(html, "Shortcuts")).toBe(true);
 });
+
+test("the off-season shows a checklist with progress and an open items count", () => {
+  let s = createSeason("ux2");
+  while (s.phase === "season") s = finishWeek(s);
+  const html = wrap(<Hub season={s} setSeason={noop} settings={DEFAULT_SETTINGS} setSettings={noop} onPlay={noop} onNewCareer={noop} />);
+  expect(has(html, "data-testid=\"offseason-checklist\"")).toBe(true);
+  expect(has(html, "Before the new season")).toBe(true);
+  expect(has(html, "settled")).toBe(true);
+  expect(has(html, "Transfer window")).toBe(true);
+});

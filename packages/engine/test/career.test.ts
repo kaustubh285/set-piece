@@ -316,3 +316,67 @@ describe("starting a career", () => {
     expect(userTeam(s).name.length).toBeLessThanOrEqual(28);
   });
 });
+
+describe("off-season checklist", () => {
+  const { offseasonChecklist, checklistProgress, nextSeason, createSeason, finishWeek, userTeam } = require("../src");
+  const endSeason = () => {
+    let s = createSeason("chk");
+    while (s.phase === "season") s = finishWeek(s);
+    return s;
+  };
+
+  test("only exists in the off-season", () => {
+    expect(offseasonChecklist(createSeason("chk0"))).toEqual([]);
+  });
+
+  test("contracts are a to-do until every expiring player is settled, and the best leaver is named", () => {
+    const s = endSeason();
+    expect(s.phase).toBe("offseason");
+    const steps = offseasonChecklist(s);
+    const contracts = steps.find((x: any) => x.id === "contracts")!;
+    if (s.offseason!.expiring.length > 0) {
+      expect(contracts.status).toBe("todo");
+      const me = userTeam(s);
+      const names = s.offseason!.expiring.map((id: string) => me.players.find((p: any) => p.id === id)?.name).filter(Boolean);
+      expect(names.some((n: string) => contracts.detail.includes(n))).toBe(true);
+    }
+    const settled = structuredClone(s);
+    settled.offseason!.renewed = [...settled.offseason!.expiring];
+    expect(offseasonChecklist(settled).find((x: any) => x.id === "contracts")!.status).toBe("done");
+  });
+
+  test("a squad stripped by departures is flagged, and the checklist matches what really happens", () => {
+    const s = endSeason();
+    const me = userTeam(s);
+    s.offseason!.expiring = me.players.slice(0, 10).map((p: any) => p.id);
+    s.offseason!.renewed = [];
+    const squad = offseasonChecklist(s).find((x: any) => x.id === "squad")!;
+    expect(squad.status).toBe("warn");
+    expect(squad.detail).toContain("only");
+    // Nothing blocks the start, and the club is topped up.
+    const next = nextSeason(s);
+    expect(userTeam(next).players.length).toBeGreaterThanOrEqual(16);
+  });
+
+  test("an over-budget wage bill and a negative balance are flagged, and progress counts settled steps", () => {
+    const s = endSeason();
+    s.club.cash = -5e6;
+    s.club.wageBudget = 1000;
+    const steps = offseasonChecklist(s);
+    expect(steps.find((x: any) => x.id === "cash")!.status).toBe("warn");
+    expect(steps.find((x: any) => x.id === "wages")!.status).toBe("warn");
+    const p = checklistProgress(steps);
+    expect(p.total).toBe(steps.filter((x: any) => x.status !== "info").length);
+    expect(p.done).toBeLessThan(p.total);
+  });
+
+  test("academy players about to age out are listed", () => {
+    const s = endSeason();
+    s.academy = s.academy.map((p: any, i: number) => ({ ...p, age: i === 0 ? 19 : 16 }));
+    const youth = offseasonChecklist(s).find((x: any) => x.id === "youth")!;
+    if (s.academy.length > 0) {
+      expect(youth.status).toBe("todo");
+      expect(youth.detail).toContain(s.academy[0]!.name);
+    }
+  });
+});

@@ -347,7 +347,7 @@ export function buildPenalty(plan: MatchPlan, arrival: Arrival): MomentSetup {
   const tendency = { left: w[0]! / total, center: w[1]! / total, right: w[2]! / total };
   const dive = (["left", "center", "right"] as const)[r.weighted(w)]!;
   const revealed = reading(taker) >= 8 + 8 * r.next();
-  const SAME = 0.7;
+  const SAME = 0.78;
   const OTHER = (3 - SAME) / 2; // equal weight over three guesses averages to the base price
   const defs = [
     { id: "left", label: "Place it left", detail: "Low to the corner", need: 9 },
@@ -556,7 +556,7 @@ const INTENT_W: Triple = [0.35, 0.35, 0.3];
 
 /** Scouted habits of a rival: random around the average, and honest, because the committed intent is drawn from them. */
 function habits(r: ReturnType<typeof stream>): Triple {
-  const w = [0.2 + 0.6 * r.next(), 0.2 + 0.6 * r.next(), 0.2 + 0.6 * r.next()];
+  const w = [0.3 + 0.4 * r.next(), 0.3 + 0.4 * r.next(), 0.3 + 0.4 * r.next()];
   const t = w[0]! + w[1]! + w[2]!;
   return [w[0]! / t, w[1]! / t, w[2]! / t];
 }
@@ -585,8 +585,12 @@ const SAVE_M: Record<string, Triple> = {
 };
 
 /** Pull every multiplier toward 1 so that reading the play matters, without deciding the chance. Row and column averages stay 1. */
-const SPREAD = 0.55;
+const SPREAD = 0.4;
+/** The safe options (drop off, stay big) cost this much more, and the active ones are cheaper by a third of it, so a random pick is still fair. Without it, the always-comfortable option would simply be best. */
+const SAFE_COST = 1.12;
+const ACTIVE_COST = (4 - SAFE_COST) / 3;
 const damp = (t: Triple): Triple => [1 + SPREAD * (t[0] - 1), 1 + SPREAD * (t[1] - 1), 1 + SPREAD * (t[2] - 1)];
+const priced = (t: Triple, safe: boolean): Triple => { const k = safe ? SAFE_COST : ACTIVE_COST; return [t[0] * k, t[1] * k, t[2] * k]; };
 const mix = (m: Triple, p: Triple) => m[0] * p[0] + m[1] * p[1] + m[2] * p[2];
 
 /**
@@ -618,7 +622,7 @@ export function buildStopRun(plan: MatchPlan, arrival: Arrival): MomentSetup {
   const defender = mine[defIdx]!;
   const tendency = habits(r);
   const intent = (["drive", "pass", "hold"] as const)[r.weighted(tendency)]!;
-  const revealed = readingDef(defender) >= 6 + 9 * r.next();
+  const revealed = readingDef(defender) >= 9 + 9 * r.next();
   const g = arrival.getAwayOdds;
   const iIdx = ["drive", "pass", "hold"].indexOf(intent);
   const shotOdds = goalOdds(arrival.xg, finishingOf(attacker), arrival.finishAdj.keeper, arrival.finishAdj.fatigue);
@@ -630,11 +634,12 @@ export function buildStopRun(plan: MatchPlan, arrival: Arrival): MomentSetup {
     { id: "drop", label: "Drop off and cover", detail: "Safe, but it gives them room", attr: "positioning", need: 6, hidden: ["they ran at you, but you had cover", "they played the pass into the space you left", "they waited, and you had time to set"] },
   ] as const;
   const options: MomentOption[] = defs.map((d) => {
-    const m = damp(STOP_M[d.id]!);
+    const m = priced(damp(STOP_M[d.id]!), d.id === "drop");
     const skill = defender.attrs[d.attr];
     const comfort = comfortOf(skill, d.need);
     const cm = comfortMult[comfort] / COMFORT_NORM;
-    const stop = (mult: number) => clamp((1 - clamp(g * mult, 0, 0.97)) * cm, 0.03, 0.95);
+    // The swing is applied to the chance of stopping them (the engine's own 1 - g), so the average is the engine's and a swing is worth a few points, not a few dozen.
+    const stop = (mult: number) => clamp((1 - g) * (2 - mult) * cm, 0.03, 0.95);
     const odds = stop(m[iIdx]!);
     const expected = stop(mix(m, tendency));
     return {
@@ -674,7 +679,7 @@ export function buildSave(plan: MatchPlan, arrival: Arrival, shooterIdx: number,
   const keeper = mine[gkI]!;
   const tendency = habits(r);
   const intent = (["near", "far", "chip"] as const)[r.weighted(tendency)]!;
-  const revealed = readingKeeper(keeper) >= 7 + 8 * r.next();
+  const revealed = readingKeeper(keeper) >= 9 + 9 * r.next();
   const iIdx = ["near", "far", "chip"].indexOf(intent);
   const baseP = goalOdds(xg, finishingOf(shooter), arrival.finishAdj.keeper, arrival.finishAdj.fatigue);
 
@@ -685,7 +690,7 @@ export function buildSave(plan: MatchPlan, arrival: Arrival, shooterIdx: number,
     { id: "set", label: "Stay big in the middle", detail: "Safe, no big gamble", need: 6, hidden: ["they picked a corner and you stayed central", "they picked a corner and you stayed central", "they chipped it, but you were set"] },
   ] as const;
   const options: MomentOption[] = defs.map((d) => {
-    const m = damp(SAVE_M[d.id]!);
+    const m = priced(damp(SAVE_M[d.id]!), d.id === "set");
     const skill = keeper.attrs.reflexes;
     const comfort = comfortOf(skill, d.need);
     const cm = comfortMult[comfort] / COMFORT_NORM;
@@ -730,8 +735,8 @@ export function buildPenaltySave(plan: MatchPlan, arrival: Arrival): MomentSetup
   const total = w[0]! + w[1]! + w[2]!;
   const tendency = { left: w[0]! / total, center: w[1]! / total, right: w[2]! / total };
   const placement = (["left", "center", "right"] as const)[r.weighted(w)]!;
-  const revealed = readingKeeper(keeper) >= 8 + 8 * r.next();
-  const SAME = 0.7;
+  const revealed = readingKeeper(keeper) >= 10 + 8 * r.next();
+  const SAME = 0.78;
   const OTHER = (3 - SAME) / 2;
   const defs = [
     { id: "left", label: "Dive left", detail: "Commit to the left-hand corner", need: 9 },
