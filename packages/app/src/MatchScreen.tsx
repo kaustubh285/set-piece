@@ -162,7 +162,7 @@ export function MatchScreen({ input, userSide, settings, onFinish }: { input: Ma
   }
 
   // 1 to 3 pick the speed, but only while no moment is open: inside a moment they pick options.
-  useHotkeys(pending ? [] : [
+  useHotkeys(pending || subOpen ? [] : [
     ["1", () => setSpeed("slow")],
     ["2", () => setSpeed("normal")],
     ["3", () => setSpeed("fast")],
@@ -234,7 +234,7 @@ export function MatchScreen({ input, userSide, settings, onFinish }: { input: Ma
         )}
       </Stack>
 
-      <SubPanel opened={subOpen} onClose={() => setSubOpen(false)} plan={plan} userSide={userSide} minute={nowMinute} subs={subs} changes={changes} tactics={tacticsNow} onSub={makeSub} onTactics={changeTactics} />
+      <SubPanel opened={subOpen} onClose={() => setSubOpen(false)} plan={plan} userSide={userSide} minute={nowMinute} score={{ mine: score[userSide], theirs: score[userSide === "home" ? "away" : "home"] }} subs={subs} changes={changes} tactics={tacticsNow} onSub={makeSub} onTactics={changeTactics} />
       <Modal opened={pending !== null} onClose={() => {}} fullScreen={isMobile ?? false} size="lg" withCloseButton={false} closeOnClickOutside={false} closeOnEscape={false} centered>
         {pending && <MomentView key={`${pending.setup.arrivalIndex}-${pending.setup.kind}`} setup={pending.setup} intro={pending.intro} homeName={plan.home.name} awayName={plan.away.name} onDone={onMomentDone} />}
       </Modal>
