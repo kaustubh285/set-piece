@@ -1,0 +1,123 @@
+import type { Rng } from "./rng";
+
+/** Written templates, several variants per event type. Slots: {player} {team} {rival} {side}. */
+export const LINES = {
+  kickoff: [
+    "We are underway. {team} get the ball rolling.",
+    "Kick-off. {team} start with possession against {rival}.",
+    "The whistle goes and {team} and {rival} are off.",
+  ],
+  buildUp: [
+    "{team} work the ball into the final third.",
+    "{team} string a few passes together and push forward.",
+    "Patient build-up from {team}, probing for a gap.",
+    "{team} are making ground down the {side}.",
+  ],
+  tackle: [
+    "A firm tackle stops {team} in their tracks.",
+    "{team} lose it in the middle of the pitch.",
+    "Good defending, the move breaks down.",
+  ],
+  chance: [
+    "{player} is in a dangerous spot for {team}.",
+    "Chance! {player} has space in the box.",
+    "{team} carve out an opening for {player}.",
+  ],
+  blocked: [
+    "{player} goes to shoot and the defender gets across to block.",
+    "The shot never gets away, a last-ditch block from {rival}.",
+    "{team} reach the box but {rival} close the angle in time.",
+    "Crowded out. {player} cannot find the room to hit it.",
+  ],
+  saved: [
+    "{player} shoots and the keeper gets down to save.",
+    "A good stop to deny {player}.",
+    "{player} strikes it well, but the keeper is equal to it.",
+    "Saved! The keeper holds firm for {rival}.",
+  ],
+  off: [
+    "{player} drags it wide of the post.",
+    "Over the bar from {player}, when that was a good chance.",
+    "{player} snatches at it and it drifts away.",
+    "Off target, and {team} have nothing to show for it.",
+  ],
+  goal: [
+    "GOAL! {player} finds the net for {team}.",
+    "It is in! {player} makes no mistake.",
+    "{player} scores for {team}.",
+    "Clinical from {player}, and {team} celebrate.",
+    "GOAL for {team}! {player} with the finish.",
+  ],
+  rivalGoal: [
+    "{rival} score. {player} gets on the end of it.",
+    "A goal for {rival} through {player}.",
+    "{player} puts {rival} on the board.",
+  ],
+  halftime: [
+    "Half-time. A chance to reset and adjust.",
+    "The whistle goes for the break.",
+  ],
+  fulltime: [
+    "Full-time.",
+    "That is the final whistle.",
+  ],
+  finalBallIntro: [
+    "{player} breaks into the final third. Time to pick the pass.",
+    "{player} looks up in the box. Options are opening up.",
+    "{player} is on the ball with runners ahead.",
+  ],
+  finishIntro: [
+    "{player} has a sight of goal. This is the moment.",
+    "The ball falls to {player} in the box.",
+    "{player} is through, with only the keeper to beat.",
+  ],
+  finalBallIntroHalf: [
+    "{player} sees a sliver of an opening, nothing more.",
+    "A scrappy moment in the box. {player} looks for something.",
+    "{player} has the ball in a crowded area. It is a half chance at best.",
+  ],
+  finalBallIntroBig: [
+    "{player} is in behind and the defence is split. This is a big one.",
+    "The door swings open for {player}. Pick the right pass.",
+    "{player} has runners everywhere and the goal is begging.",
+  ],
+  finishIntroHalf: [
+    "A half chance falls to {player}, hardly a clear sight of goal.",
+    "{player} gets a shot away from a tight spot. It is worth a go.",
+    "Not much on for {player}, but the ball is there to be hit.",
+  ],
+  finishIntroBig: [
+    "BIG CHANCE! {player} is clean through with the goal wide open.",
+    "{player} has only the keeper to beat. This has to be a goal.",
+    "It falls perfectly for {player}, right in front of goal.",
+  ],
+  bigMiss: [
+    "{player} cannot believe it. That was a big chance gone.",
+    "A huge opportunity goes begging for {team}.",
+    "How has that not gone in? {player} will be furious.",
+  ],
+  finalBallWin: [
+    "The pass finds its man and the chance opens up.",
+    "Perfectly weighted, and {player} is in on goal.",
+    "It arrives, and now {team} have a real chance.",
+  ],
+  finalBallLose: [
+    "Cut out. The move ends there.",
+    "The pass is read and the danger is gone.",
+    "Intercepted, and {rival} clear their lines.",
+  ],
+} as const;
+
+export type LineKey = keyof typeof LINES;
+
+export function fill(template: string, vars: Record<string, string>): string {
+  return template.replace(/\{(\w+)\}/g, (_, k: string) => vars[k] ?? "");
+}
+
+export function say(key: LineKey, rng: Rng, vars: Record<string, string>): string {
+  const options = LINES[key];
+  return fill(options[rng.int(options.length)]!, vars);
+}
+
+/** Total number of written variants, for the record. */
+export const LINE_COUNT = Object.values(LINES).reduce((n, v) => n + v.length, 0);

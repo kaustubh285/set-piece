@@ -1,0 +1,7 @@
+{
+  "name": "@lets-fm/harness",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@lets-fm/engine": "workspace:*" }
+}
