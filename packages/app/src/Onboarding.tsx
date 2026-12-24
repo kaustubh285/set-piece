@@ -1,8 +1,9 @@
 import { Badge, Button, Card, Collapse, Container, Group, Kbd, Progress, SimpleGrid, Stack, Switch, Text, TextInput, Title, UnstyledButton } from "@mantine/core";
 import { useHotkeys } from "@mantine/hooks";
-import { BUDGETS, TIERS, TIER_NAMES, createSeason, money, overall, projectedIncome, userTeam, wageBill, type BudgetKey, type SeasonState } from "@lets-fm/engine";
+import { BUDGETS, TIERS, TIER_NAMES, createSeason, money, overall, projectedIncome, userTeam, wageBill, type BudgetKey, type SeasonState, type Settings } from "@lets-fm/engine";
 import { useMemo, useState } from "react";
 import { useSpace } from "./keys";
+import { ImportPanel } from "./SaveManager";
 
 const TIER_BLURB = [
   "The top flight. Huge income and wage bills, and the board wants a real push. Slipping into the bottom two means relegation.",
@@ -27,7 +28,7 @@ function Choice({ active, onClick, keyHint, children }: { active: boolean; onCli
   );
 }
 
-export function Onboarding({ seed, setSeed, onStart, initialStep = 0, initialManager = "" }: { seed: string; setSeed: (s: string) => void; onStart: (s: SeasonState) => void; initialStep?: number; initialManager?: string }) {
+export function Onboarding({ seed, setSeed, onStart, onLoad, initialStep = 0, initialManager = "" }: { seed: string; setSeed: (s: string) => void; onStart: (s: SeasonState) => void; onLoad?: (s: SeasonState, settings: Settings) => void; initialStep?: number; initialManager?: string }) {
   const [step, setStep] = useState(initialStep);
   const [manager, setManager] = useState(initialManager);
   const [club, setClub] = useState("");
@@ -81,6 +82,13 @@ export function Onboarding({ seed, setSeed, onStart, initialStep = 0, initialMan
               <TextInput label="Your club's name" description="Optional. Leave it blank and we pick one for the level you choose. Another club with the same name gets renamed." placeholder="For example Lowmoor Town" value={club} maxLength={28} onChange={(e) => setClub(e.currentTarget.value)} onKeyDown={(e) => { if (e.key === "Enter") next(); }} error={!clubOk ? "28 letters at most" : undefined} />
               <Button size="md" disabled={!canNext} onClick={next}>Next</Button>
             </Stack>
+          </Card>
+        )}
+        {step === 0 && onLoad && (
+          <Card withBorder padding="md">
+            <Text size="sm" fw={600} mb={4}>Already have a career?</Text>
+            <Text size="sm" c="dimmed" mb="xs">Open a backup file you downloaded before, on this or any other computer.</Text>
+            <ImportPanel replacing={false} onLoaded={onLoad} />
           </Card>
         )}
 

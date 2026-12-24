@@ -1,4 +1,4 @@
-import { AppShell, Badge, Button, Card, Chip, Group, Kbd, Modal, NavLink, Stack, Table, Text, Title, Tooltip } from "@mantine/core";
+import { Alert, AppShell, Badge, Button, Card, Chip, Group, Kbd, Modal, NavLink, Stack, Table, Text, Title, Tooltip } from "@mantine/core";
 import { useHotkeys, useMediaQuery } from "@mantine/hooks";
 import { TIER_NAMES, WEEKS, leagueTable, money, ord, quickWeek, teamById, userFixture, userTeam, userTier, type SeasonState, type Settings } from "@lets-fm/engine";
 import { useState } from "react";
@@ -12,6 +12,7 @@ import { OffseasonView } from "./OffseasonView";
 import { YouthView } from "./YouthView";
 import { SquadView } from "./SquadView";
 import { TableView } from "./TableView";
+import type { SaveStatus } from "./storage";
 
 const TABS = ["Inbox", "Squad", "Tactics", "Training", "Table", "Club", "Youth", "Market", "Settings"] as const;
 type Tab = (typeof TABS)[number];
@@ -57,6 +58,7 @@ function Shortcuts({ opened, onClose }: { opened: boolean; onClose: () => void }
     ["1 to 9", "Jump to a tab. In a key moment they pick an option instead"],
     ["1 to 3", "Match speed, between key moments"],
     ["S", "In a match: open substitutions and tactics (pauses the match)"],
+    ["S, T, C", "In that panel: substitutions tab, tactics tab, confirm"],
     ["?", "Show this list"],
   ];
   return (
@@ -72,7 +74,7 @@ function Shortcuts({ opened, onClose }: { opened: boolean; onClose: () => void }
 
 const kindColor = { result: "blue", injury: "red", development: "green", board: "yellow", season: "grape", money: "orange", youth: "teal" } as const;
 
-function Inbox({ season, setSeason, onPlay, goTo }: { season: SeasonState; setSeason: (s: SeasonState) => void; onPlay: () => void; goTo: (t: Tab) => void }) {
+function Inbox({ season, setSeason, settings, onPlay, goTo }: { season: SeasonState; setSeason: (s: SeasonState) => void; settings: Settings; onPlay: () => void; goTo: (t: Tab) => void }) {
   const fixture = userFixture(season);
   const me = userTeam(season);
   const over = season.phase === "offseason";
@@ -121,7 +123,7 @@ function Inbox({ season, setSeason, onPlay, goTo }: { season: SeasonState; setSe
           <Text size="xs" c="dimmed" mt="xs">Space also plays the match. Quick week lets your assistant pick the XI and the engine play your match, with no key moments.</Text>
         </Card>
       )}
-      {over && <OffseasonView season={season} setSeason={setSeason} goTo={goTo} />}
+      {over && <OffseasonView season={season} setSeason={setSeason} settings={settings} goTo={goTo} />}
 
       <Card withBorder padding="md">
         <Group justify="space-between" mb="xs" wrap="wrap">
@@ -144,7 +146,7 @@ function Inbox({ season, setSeason, onPlay, goTo }: { season: SeasonState; setSe
   );
 }
 
-export function Hub({ season, setSeason, settings, setSettings, onPlay, onNewCareer }: { season: SeasonState; setSeason: (s: SeasonState) => void; settings: Settings; setSettings: (s: Settings) => void; onPlay: () => void; onNewCareer: () => void }) {
+export function Hub({ season, setSeason, settings, setSettings, saveStatus = null, onLoad, onPlay, onNewCareer }: { season: SeasonState; setSeason: (s: SeasonState) => void; settings: Settings; setSettings: (s: Settings) => void; saveStatus?: SaveStatus | null; onLoad?: (s: SeasonState, st: Settings) => void; onPlay: () => void; onNewCareer: () => void }) {
   const [tab, setTab] = useState<Tab>("Inbox");
   const isMobile = useMediaQuery("(max-width: 48em)");
   const [help, setHelp] = useState(false);
@@ -162,7 +164,7 @@ export function Hub({ season, setSeason, settings, setSettings, onPlay, onNewCar
   };
   const content = (
     <>
-      {tab === "Inbox" && <Inbox season={season} setSeason={setSeason} onPlay={onPlay} goTo={setTab} />}
+      {tab === "Inbox" && <Inbox season={season} setSeason={setSeason} settings={settings} onPlay={onPlay} goTo={setTab} />}
       {tab === "Squad" && <SquadView season={season} setSeason={setSeason} />}
       {tab === "Tactics" && <TacticsView season={season} setSeason={setSeason} />}
       {tab === "Training" && <TrainingView season={season} setSeason={setSeason} />}
@@ -170,7 +172,7 @@ export function Hub({ season, setSeason, settings, setSettings, onPlay, onNewCar
       {tab === "Club" && <ClubView season={season} setSeason={setSeason} />}
       {tab === "Youth" && <YouthView season={season} setSeason={setSeason} />}
       {tab === "Market" && <MarketView season={season} setSeason={setSeason} />}
-      {tab === "Settings" && <SettingsView season={season} settings={settings} setSettings={setSettings} onNewCareer={onNewCareer} />}
+      {tab === "Settings" && <SettingsView season={season} settings={settings} setSettings={setSettings} status={saveStatus} onLoad={onLoad} onNewCareer={onNewCareer} />}
     </>
   );
   return (
@@ -188,6 +190,12 @@ export function Hub({ season, setSeason, settings, setSettings, onPlay, onNewCar
         <Button mt="auto" variant="subtle" size="compact-sm" color="gray" onClick={() => setHelp(true)} rightSection={<Kbd size="xs">?</Kbd>}>Shortcuts</Button>
       </AppShell.Navbar>
       <AppShell.Main pb={isMobile ? 72 : undefined} maw={900}>
+        {saveStatus && !saveStatus.ok && (
+          <Alert color="red" mb="md" title="Your career is not being saved">
+            {saveStatus.reason} Download a backup now from Settings so you do not lose your progress.
+            <Button mt="xs" size="compact-sm" variant="light" color="red" onClick={() => setTab("Settings")}>Open Settings</Button>
+          </Alert>
+        )}
         <StatusBar season={season} onPlay={onPlay} goTo={setTab} />
         {content}
       </AppShell.Main>

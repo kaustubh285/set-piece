@@ -1,8 +1,10 @@
 import { Alert, Badge, Button, Card, Group, Kbd, Progress, SegmentedControl, SimpleGrid, Stack, Table, Text, Title } from "@mantine/core";
 import { useSpace } from "./keys";
-import { TIER_NAMES, checklistProgress, money, nextSeason, offseasonChecklist, ord, overall, releasePlayer, renewContract, renewalAsk, userTeam, wageBill, type OffseasonStep, type SeasonState } from "@lets-fm/engine";
+import { TIER_NAMES, checklistProgress, money, nextSeason, offseasonChecklist, ord, overall, releasePlayer, renewContract, renewalAsk, userTeam, wageBill, type OffseasonStep, type SeasonState, type Settings } from "@lets-fm/engine";
 import { useState } from "react";
 import { act } from "./act";
+import { ExportButton } from "./SaveManager";
+import { lastExport } from "./storage";
 
 const STATUS: Record<OffseasonStep["status"], { color: string; label: string }> = {
   done: { color: "green", label: "Done" },
@@ -37,7 +39,7 @@ function Checklist({ steps, goTo }: { steps: OffseasonStep[]; goTo?: (tab: NonNu
   );
 }
 
-export function OffseasonView({ season, setSeason, goTo }: { season: SeasonState; setSeason: (s: SeasonState) => void; goTo?: (tab: "Club" | "Youth" | "Market") => void }) {
+export function OffseasonView({ season, setSeason, settings, goTo }: { season: SeasonState; setSeason: (s: SeasonState) => void; settings: Settings; goTo?: (tab: "Club" | "Youth" | "Market") => void }) {
   const o = season.offseason!;
   const sum = o.summary;
   const me = userTeam(season);
@@ -71,6 +73,12 @@ export function OffseasonView({ season, setSeason, goTo }: { season: SeasonState
         <Text size="sm" mt="xs">Board confidence {Math.round(sum.confidenceBefore)} to {Math.round(sum.confidenceAfter)}. Season profit {money(sum.profit)}, including {money(sum.prize)} prize money.</Text>
       </Card>
 
+      {(lastExport()?.year ?? 0) < season.year && (
+        <Alert color="teal" title={`Season ${sum.year} is done`} data-testid="backup-nudge">
+          <Text size="sm" mb="xs">A good moment for a backup. The file is yours: keep it, and you can reopen this career in any browser.</Text>
+          <ExportButton season={season} settings={settings} label="Download a backup" variant="light" />
+        </Alert>
+      )}
       <Checklist steps={steps} goTo={goTo} />
 
       <Card withBorder padding="md">

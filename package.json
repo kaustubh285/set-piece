@@ -14,7 +14,8 @@
     "playthrough": "bun run packages/harness/src/playthrough.ts",
     "neutrality": "bun run packages/harness/src/neutrality.ts",
     "seasonplay": "bun run packages/harness/src/seasonplay.ts",
-    "careers": "bun run packages/harness/src/careers.ts"
+    "careers": "bun run packages/harness/src/careers.ts",
+    "preview": "bun run --cwd packages/app preview"
   },
   "devDependencies": {
     "@types/bun": "^1.5.0",

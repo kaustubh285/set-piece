@@ -1,6 +1,8 @@
 import { Alert, Button, Card, SegmentedControl, Stack, Switch, Text, Title } from "@mantine/core";
 import { WEEKS, overall, ordered, setTactics, setTraining, teamById, userFixture, userTeam, type Intensity, type SeasonState, type Settings, type Tactics, type TrainingFocus } from "@lets-fm/engine";
 import { useState } from "react";
+import { DataCard, ExportButton } from "./SaveManager";
+import type { SaveStatus } from "./storage";
 
 const MENTALITY = { "-1": "Defensive", "0": "Balanced", "1": "Attacking" } as const;
 const MENTALITY_NOTE = {
@@ -90,7 +92,7 @@ export function TrainingView({ season, setSeason }: { season: SeasonState; setSe
   );
 }
 
-export function SettingsView({ season, settings, setSettings, onNewCareer }: { season: SeasonState; settings: Settings; setSettings: (s: Settings) => void; onNewCareer: () => void }) {
+export function SettingsView({ season, settings, setSettings, status = null, onLoad, onNewCareer }: { season: SeasonState; settings: Settings; setSettings: (s: Settings) => void; status?: SaveStatus | null; onLoad?: (s: SeasonState, st: Settings) => void; onNewCareer: () => void }) {
   const [confirm, setConfirm] = useState(false);
   const choice = settings.momentCount <= 3 ? "few" : settings.momentCount >= 8 ? "many" : "normal";
   const t = settings.timing;
@@ -118,14 +120,16 @@ export function SettingsView({ season, settings, setSettings, onNewCareer }: { s
         </Stack>
         <Text size="xs" c="dimmed" mt="xs">With timing off, the committed roll decides at the odds you are shown.</Text>
       </Card>
+      {onLoad && <DataCard season={season} settings={settings} status={status} onLoaded={onLoad} />}
       <Card withBorder padding="md">
         <Title order={5} mb="xs">Career</Title>
-        <Text size="sm" c="dimmed">Seed {season.seed}, season {season.year}, week {Math.min(season.week + 1, WEEKS)} of {WEEKS}. Saved in this browser.</Text>
+        <Text size="sm" c="dimmed">Seed {season.seed}, season {season.year}, week {Math.min(season.week + 1, WEEKS)} of {WEEKS}. Saved in this browser only.</Text>
         {!confirm ? (
           <Button mt="sm" variant="default" color="red" onClick={() => setConfirm(true)}>Start a new career</Button>
         ) : (
           <Alert color="red" mt="sm" title="Delete this career?">
-            <Text size="sm" mb="xs">The saved career in this browser will be removed. This cannot be undone.</Text>
+            <Text size="sm" mb="xs">The saved career in this browser will be removed. This cannot be undone, unless you keep a backup file.</Text>
+            <div style={{ marginBottom: 8 }}><ExportButton season={season} settings={settings} label="Download a backup first" variant="light" /></div>
             <Button color="red" mr="xs" onClick={onNewCareer}>Delete and start over</Button>
             <Button variant="default" onClick={() => setConfirm(false)}>Keep playing</Button>
           </Alert>

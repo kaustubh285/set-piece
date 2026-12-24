@@ -1,0 +1,8 @@
+# docker compose up --build, then open http://localhost:8080
+# There is nothing to back up on the server: every player's career lives in their own browser.
+services:
+  lets-fm:
+    build: .
+    ports:
+      - "8080:80"
+    restart: unless-stopped

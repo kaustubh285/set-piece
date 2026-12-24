@@ -10,7 +10,7 @@ import { MatchScreen } from "../src/MatchScreen";
 import { MomentView, RollPanel } from "../src/MomentView";
 import { Onboarding } from "../src/Onboarding";
 import { Report } from "../src/Report";
-import { currentXi } from "../src/SubPanel";
+import { currentXi, ratingShift, situation, suggestSub } from "../src/SubPanel";
 import { SquadView } from "../src/SquadView";
 import { TableView } from "../src/TableView";
 import { loadSeason, loadSettings } from "../src/storage";
@@ -160,7 +160,7 @@ test("club, youth and market views render real career data", () => {
 
 test("the off-season shows the verdict, the leagues, and the contracts to renew", () => {
   const s = finished("m3off");
-  const html = wrap(<OffseasonView season={s} setSeason={noop} />);
+  const html = wrap(<OffseasonView season={s} setSeason={noop} settings={DEFAULT_SETTINGS} />);
   for (const t of ["complete", "Around the leagues", "Champions", "Contracts", "Start season"]) expect(has(html, t)).toBe(true);
   expect(has(html, "Objective")).toBe(true);
   const hub = wrap(<Hub season={s} setSeason={noop} settings={DEFAULT_SETTINGS} setSettings={noop} onPlay={noop} onNewCareer={noop} />);
@@ -239,4 +239,46 @@ test("the report lists the changes the manager made, and the sub panel renders",
   expect(now.xi.some((p) => p.id === inn.id)).toBe(true);
   expect(now.xi.some((p) => p.id === out.id)).toBe(false);
   expect(now.entered.get(inn.id)).toBe(plan.subs[0]!.minute);
+});
+
+test("the sub panel's helpers: situation wording, suggestions and rating effects", () => {
+  expect(situation(70, 0, 1).text).toBe("Trailing by 1, 20 minutes left");
+  expect(situation(70, 0, 1).hint).toContain("Attacking");
+  expect(situation(75, 2, 1).hint).toContain("defensive");
+  expect(situation(40, 0, 0).hint).toContain("Plenty of time");
+
+  const s = createSeason("ux4");
+  const input = userMatchInput(s)!;
+  const mine = input.userSide === "home" ? input.home : input.away;
+  const xi = mine.players.slice(0, 11);
+  const bench = benchOf(mine);
+  // Nobody is tired at kick-off, so nothing is suggested. A spent player gets a like-for-like swap.
+  expect(suggestSub(xi, bench, () => 1)).toBeNull();
+  const spent = xi.find((p) => p.pos === "MF")!;
+  const sug = suggestSub(xi, bench, (p) => (p.id === spent.id ? 0.88 : 1))!;
+  expect(sug.out.id).toBe(spent.id);
+  expect(sug.inn.pos).toBe("MF");
+
+  const t = { mentality: 0, press: 1 } as const;
+  const none = ratingShift(mine, xi, t, xi, t);
+  expect(none.attack).toBe(0);
+  expect(none.defense).toBe(0);
+  const push = ratingShift(mine, xi, t, xi, { mentality: 1, press: 1 });
+  expect(push.attack).toBeGreaterThan(0);
+  expect(push.defense).toBeLessThan(0);
+});
+
+test("the data card and the backup nudge explain where the career lives", () => {
+  const s = createSeason("ux5");
+  const settingsHtml = wrap(<ManageViewsTest season={s} />);
+  expect(has(settingsHtml, "Your career data")).toBe(true);
+  expect(has(settingsHtml, "saved in this browser only")).toBe(true);
+  expect(has(settingsHtml, "Download a backup file")).toBe(true);
+  expect(has(settingsHtml, "Restore from a backup file")).toBe(true);
+
+  let o = createSeason("ux6");
+  while (o.phase === "season") o = finishWeek(o);
+  const html = wrap(<OffseasonView season={o} setSeason={noop} settings={DEFAULT_SETTINGS} />);
+  expect(has(html, "backup-nudge")).toBe(true);
+  expect(has(html, `Season ${o.year} is done`)).toBe(true);
 });

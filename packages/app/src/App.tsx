@@ -1,11 +1,12 @@
 import { Badge, Button, Card, Container, Stack, Table, Text, Title } from "@mantine/core";
-import { TIER_NAMES, finishWeek, ord, userMatchInput, userTeam, type MatchInput, type SeasonState, type Side } from "@lets-fm/engine";
+import { TIER_NAMES, finishWeek, ord, userMatchInput, userTeam, type MatchInput, type SeasonState, type Settings, type Side } from "@lets-fm/engine";
 import { useEffect, useState } from "react";
 import { Onboarding } from "./Onboarding";
 import { Hub } from "./Hub";
 import { MatchScreen, type MatchSummary } from "./MatchScreen";
 import { Report } from "./Report";
-import { clearSeason, loadSeason, loadSettings, saveSeason, saveSettings } from "./storage";
+import { ExportButton } from "./SaveManager";
+import { clearSeason, loadSeason, loadSettings, saveSeason, saveSettings, type SaveStatus } from "./storage";
 
 const newSeed = () => {
   const a = new Uint32Array(1);
@@ -21,12 +22,21 @@ export function App() {
   const [screen, setScreen] = useState<Screen>({ name: "hub" });
   const [seed, setSeed] = useState(newSeed);
 
-  useEffect(() => {
-    if (season) saveSeason(season);
-  }, [season]);
-  useEffect(() => saveSettings(settings), [settings]);
+  const [saveStatus, setSaveStatus] = useState<SaveStatus | null>(null);
 
-  if (!season) return <Onboarding seed={seed} setSeed={setSeed} onStart={setSeason} />;
+  // The browser copy follows every change. If it cannot be written, the player is told, not left to lose a career quietly.
+  useEffect(() => {
+    if (season) setSaveStatus(saveSeason(season, settings));
+  }, [season, settings]);
+  useEffect(() => saveSettings(settings), [settings]);
+  // A loaded career replaces what is open, and starts on the hub.
+  const load = (s: SeasonState, st: Settings) => {
+    setSettings(st);
+    setSeason(s);
+    setScreen({ name: "hub" });
+  };
+
+  if (!season) return <Onboarding seed={seed} setSeed={setSeed} onStart={setSeason} onLoad={load} />;
 
   if (season.phase === "sacked") {
     const me = userTeam(season);
@@ -51,6 +61,7 @@ export function App() {
               </Table>
             )}
           </Card>
+          <ExportButton season={season} settings={settings} label="Keep a copy of this career" />
           <Button size="md" onClick={() => { clearSeason(); setSeason(null); setSeed(newSeed()); }}>Start a new career</Button>
         </Stack>
       </Container>
@@ -80,6 +91,8 @@ export function App() {
       setSeason={setSeason}
       settings={settings}
       setSettings={setSettings}
+      saveStatus={saveStatus}
+      onLoad={load}
       onPlay={() => {
         const input = userMatchInput(season);
         if (input) setScreen({ name: "match", input, userSide: input.userSide });

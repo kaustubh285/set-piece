@@ -7,7 +7,7 @@ export function ManageViewsTest({ season }: { season: SeasonState }) {
     <>
       <TacticsView season={season} setSeason={noop} />
       <TrainingView season={season} setSeason={noop} />
-      <SettingsView season={season} settings={DEFAULT_SETTINGS} setSettings={noop} onNewCareer={noop} />
+      <SettingsView season={season} settings={DEFAULT_SETTINGS} setSettings={noop} onLoad={noop} onNewCareer={noop} />
     </>
   );
 }
