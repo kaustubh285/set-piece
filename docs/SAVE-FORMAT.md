@@ -1,5 +1,7 @@
 # Save format
 
+The format id, the browser storage keys and the `@lets-fm/*` package names still say `lets-fm`, from before the game was renamed Set Piece. They are identifiers, not branding. Changing them would break every save already written, so leave them alone.
+
 A save is one JSON file that the player owns. The same format is used for the browser copy and for downloaded backups. The code is `packages/engine/src/save.ts`.
 
 ```jsonc

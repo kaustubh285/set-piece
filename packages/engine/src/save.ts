@@ -86,11 +86,11 @@ export function exportSave(season: SeasonState, settings: Settings = DEFAULT_SET
   return JSON.stringify(file);
 }
 
-/** A file name that sorts well and is safe on every system: lets-fm_Manager_Club_Y3-W12.json */
+/** A file name that sorts well and is safe on every system: set-piece_Manager_Club_Y3-W12.json */
 export function saveFileName(season: SeasonState): string {
   const { manager, club, year, week } = summaryOf(season);
   const clean = (t: string) => t.normalize("NFKD").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 24) || "x";
-  return `lets-fm_${clean(manager)}_${clean(club)}_Y${year}-W${week}.json`;
+  return `set-piece_${clean(manager)}_${clean(club)}_Y${year}-W${week}.json`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -217,14 +217,14 @@ const fail = (error: string, details: string[] = []): ImportResult => ({ ok: fal
  */
 export function importSave(text: string): ImportResult {
   if (typeof text !== "string" || text.length === 0) return fail("The file is empty.");
-  if (text.length > MAX_SAVE_BYTES) return fail("The file is far larger than any save. It is probably not a Let's FM save.");
+  if (text.length > MAX_SAVE_BYTES) return fail("The file is far larger than any save. It is probably not a Set Piece save.");
   let raw: any;
   try {
     raw = JSON.parse(text);
   } catch {
     return fail("This is not a save file. It could not be read as JSON, so it may be cut off or damaged.");
   }
-  if (!isObj(raw)) return fail("This is not a Let's FM save.");
+  if (!isObj(raw)) return fail("This is not a Set Piece save.");
 
   let version: number;
   let payload: Payload;
@@ -238,7 +238,7 @@ export function importSave(text: string): ImportResult {
     version = 0; // the bare career from before save files
     payload = { season: raw, settings: undefined };
   } else {
-    return fail("This is not a Let's FM save.");
+    return fail("This is not a Set Piece save.");
   }
   if (version > SAVE_VERSION) {
     return fail(`This save was made by a newer version of the game (save format ${version}, this copy understands up to ${SAVE_VERSION}). Update the game, then open it again.`);

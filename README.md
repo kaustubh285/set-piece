@@ -1,6 +1,8 @@
-# Let's FM
+# Set Piece
 
-A single-player football manager that shows its work.
+> A tabletop football manager, on screen. Read the position like chess, roll it like dice.
+
+A single-player football manager that shows its work. The name is the idea: a set piece is a prepared position you read and decide, and the game is made of them.
 
 Take a small club up a fictional four-tier pyramid. Your squad and tactics create the chances, and you decide the big moments, chess-style, from a paused snapshot. Nothing happens that the game cannot explain: every roll is decided before you see it, every miss says why, and a goal comes with the odds it was priced at.
 
@@ -87,7 +89,7 @@ The game is a static website. There is no server code, no database and no accoun
 ```sh
 docker compose up --build        # then open http://localhost:8080
 # or
-docker build -t lets-fm . && docker run -p 8080:80 lets-fm
+docker build -t set-piece . && docker run -p 8080:80 set-piece
 ```
 
 **Any static host** (nginx, Caddy, Netlify, GitHub Pages, an S3 bucket): run `bun run build` and upload `packages/app/dist`. Asset paths are relative, so it works at a domain root or in a sub-folder.

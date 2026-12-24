@@ -178,7 +178,7 @@ export function Hub({ season, setSeason, settings, setSettings, saveStatus = nul
   return (
     <AppShell navbar={{ width: 200, breakpoint: "sm", collapsed: { mobile: true } }} footer={{ height: 56 }} padding="md">
       <AppShell.Navbar p="sm">
-        <Title order={4} mb="md">Let's FM</Title>
+        <Title order={4} mb="md">Set Piece</Title>
         {TABS.map((t, i) => (
           <NavLink key={t} label={t} active={tab === t} onClick={() => setTab(t)} rightSection={
             <Group gap={4} wrap="nowrap">

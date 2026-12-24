@@ -65,7 +65,7 @@ export function Onboarding({ seed, setSeed, onStart, onLoad, initialStep = 0, in
     <Container size="sm" py="xl">
       <Stack gap="lg">
         <div>
-          <Title order={2}>Let's FM</Title>
+          <Title order={2}>Set Piece</Title>
           <Text c="dimmed">Take a club up a fictional four-tier pyramid. Your squad and tactics create the chances, and you decide the big moments.</Text>
         </div>
         <div>

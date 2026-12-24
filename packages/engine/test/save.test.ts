@@ -71,9 +71,9 @@ describe("exporting and importing", () => {
     const cases: [string, string][] = [
       ["", "empty"],
       ["not json at all", "not a save file"],
-      ["{}", "not a Let's FM save"],
-      ["[]", "not a Let's FM save"],
-      ['{"teams": 5}', "not a Let's FM save"],
+      ["{}", "not a Set Piece save"],
+      ["[]", "not a Set Piece save"],
+      ['{"teams": 5}', "not a Set Piece save"],
       [exportSave(mid, DEFAULT_SETTINGS, NOW).slice(0, 5000), "not a save file"],
     ];
     for (const [text, expected] of cases) {
@@ -113,8 +113,8 @@ describe("exporting and importing", () => {
     s.manager = "José O'Brien / <script>";
     s.teams.find((t: any) => t.id === s.userTeamId).name = "Ünited: Café & Co.";
     const name = saveFileName(s);
-    expect(name).toMatch(/^lets-fm_[A-Za-z0-9-]+_[A-Za-z0-9-]+_Y1-W6\.json$/);
-    expect(saveFileName(mid)).toBe("lets-fm_Ada-Lovelace_Analytical-FC_Y1-W6.json");
+    expect(name).toMatch(/^set-piece_[A-Za-z0-9-]+_[A-Za-z0-9-]+_Y1-W6\.json$/);
+    expect(saveFileName(mid)).toBe("set-piece_Ada-Lovelace_Analytical-FC_Y1-W6.json");
   });
 
   test("settings from an older file get today's defaults for anything missing", () => {
