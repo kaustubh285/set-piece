@@ -1,4 +1,5 @@
-import { Badge, Button, Group, Stack, Text } from "@mantine/core";
+import { Badge, Button, Group, Kbd, Stack, Text } from "@mantine/core";
+import { useHotkeys } from "@mantine/hooks";
 import { CHANCE_LABEL, chanceTier, resolveMoment, type ChanceTier, type MomentOption, type MomentResult, type MomentSetup } from "@lets-fm/engine";
 import { useEffect, useRef, useState } from "react";
 
@@ -99,24 +100,25 @@ function TimingBar({ target, width, onTap }: { target: number; width: number; on
         <div style={{ position: "absolute", left: `${(target - width / 2) * 100}%`, width: `${width * 100}%`, top: 0, bottom: 0, background: "#37b24d88" }} />
         <div style={{ position: "absolute", left: `${pos * 100}%`, top: 0, bottom: 0, width: 4, background: "#fff", transform: "translateX(-2px)" }} />
       </div>
-      <Button size="lg" onClick={tap}>Tap in the green</Button>
+      <Button size="lg" onClick={tap} rightSection={<Kbd visibleFrom="sm">Space</Kbd>}>Tap in the green</Button>
       <Text size="xs" c="dimmed" ta="center">A tap in the green gives your odds. A clean tap in the middle improves them a little, and a miss costs you.</Text>
     </Stack>
   );
 }
 
-function OptionButton({ opt, kind, timingOn, disabled, onPick }: { opt: MomentOption; kind: MomentSetup["kind"]; timingOn: boolean; disabled: boolean; onPick: () => void }) {
+function OptionButton({ opt, kind, timingOn, disabled, hotkey, onPick }: { opt: MomentOption; kind: MomentSetup["kind"]; timingOn: boolean; disabled: boolean; hotkey: number; onPick: () => void }) {
   if (!opt.visible) {
     return (
       <Button variant="default" disabled size="md" justify="space-between" fullWidth>
-        <Text c="dimmed">? Not spotted</Text>
+        <Text c="dimmed">{hotkey} ? Not spotted</Text>
       </Button>
     );
   }
   return (
     <Button variant="light" size="md" h="auto" py="xs" fullWidth justify="space-between" disabled={disabled} onClick={onPick} styles={{ label: { whiteSpace: "normal", width: "100%" } }}>
       <Group justify="space-between" wrap="nowrap" w="100%">
-        <Stack gap={2} align="flex-start">
+        <Kbd size="xs" visibleFrom="sm">{hotkey}</Kbd>
+        <Stack gap={2} align="flex-start" style={{ flex: 1 }}>
           <Text fw={600} size="sm" ta="left">{opt.label}</Text>
           <Group gap={6}>
             <Badge size="xs" variant="light" color={comfortColor[opt.comfort]}>{opt.comfort}</Badge>
@@ -151,6 +153,10 @@ export function MomentView({ setup, intro, homeName, awayName, onDone }: { setup
     if (!setup.timing.enabled) setResult(resolveMoment(setup, id, null));
   };
   const anyGuess = setup.options.some((o) => o.visible && !o.intentRevealed);
+  useHotkeys([
+    ...setup.options.map((o, i) => [String(i + 1), () => { if (!chosen && !result && o.visible) pick(o.id); }] as [string, () => void]),
+    ["Enter", () => { if (result) onDone(result); }],
+  ]);
 
   return (
     <Stack gap="md">
@@ -174,7 +180,7 @@ export function MomentView({ setup, intro, homeName, awayName, onDone }: { setup
       {!result && !chosen && (
         <Stack gap="xs">
           {setup.options.map((o) => (
-            <OptionButton key={o.id} opt={o} kind={setup.kind} timingOn={setup.timing.enabled} disabled={false} onPick={() => pick(o.id)} />
+            <OptionButton key={o.id} opt={o} kind={setup.kind} timingOn={setup.timing.enabled} disabled={false} hotkey={setup.options.indexOf(o) + 1} onPick={() => pick(o.id)} />
           ))}
           {anyGuess && !setup.timing.enabled && <Text size="xs" c="dimmed">* Odds are an average: your player has not read what the opponent intends.{setup.kind === "final_ball" || setup.kind === "take_on" ? " The goal figure is the odds of this move times a rough price of the shot that follows." : ""}</Text>}
         </Stack>
@@ -191,7 +197,7 @@ export function MomentView({ setup, intro, homeName, awayName, onDone }: { setup
             <Text key={r} size="sm" c="dimmed">{r}</Text>
           ))}
           <Text size="xs" c="dimmed">Committed roll {result.roll.toFixed(2)} against {result.odds.toFixed(2)}. Setup {setup.hash}.</Text>
-          <Button size="lg" onClick={() => onDone(result)}>Continue</Button>
+          <Button size="lg" onClick={() => onDone(result)} rightSection={<Kbd visibleFrom="sm">Enter</Kbd>}>Continue</Button>
         </Stack>
       )}
     </Stack>

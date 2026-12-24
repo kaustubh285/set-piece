@@ -1,4 +1,5 @@
-import { Accordion, Badge, Button, Card, Container, Group, Stack, Table, Text, Title } from "@mantine/core";
+import { Accordion, Badge, Button, Card, Container, Group, Kbd, Stack, Table, Text, Title } from "@mantine/core";
+import { useHotkeys } from "@mantine/hooks";
 import { CHANCE_LABEL, chanceTier, clock, weekRatings, type SeasonState } from "@lets-fm/engine";
 import type { MatchSummary } from "./MatchScreen";
 import { KIND_LABEL } from "./MomentView";
@@ -13,6 +14,7 @@ export function Report({ summary, season, onContinue }: { summary: MatchSummary;
   const luck = (side: "home" | "away") => score[side] - plan.xg[side];
   const ratings = weekRatings(season, plan, goals.map((g) => ({ side: g.side, playerId: g.playerId })));
   const myXi = (userSide === "home" ? plan.home : plan.away).players.slice(0, 11);
+  useHotkeys([["Enter", onContinue]]);
   const best = [...myXi].sort((a, b) => (ratings.get(b.id) ?? 0) - (ratings.get(a.id) ?? 0))[0];
 
   return (
@@ -123,7 +125,7 @@ export function Report({ summary, season, onContinue }: { summary: MatchSummary;
           </Accordion.Item>
         </Accordion>
 
-        <Button size="lg" onClick={onContinue}>Continue</Button>
+        <Button size="lg" onClick={onContinue} rightSection={<Kbd visibleFrom="sm">Enter</Kbd>}>Continue</Button>
       </Stack>
     </Container>
   );

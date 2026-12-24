@@ -1,5 +1,5 @@
-import { Badge, Button, Card, Container, Group, Modal, ScrollArea, SegmentedControl, Stack, Text } from "@mantine/core";
-import { useMediaQuery } from "@mantine/hooks";
+import { Badge, Button, Card, Container, Group, Kbd, Modal, ScrollArea, SegmentedControl, Stack, Text } from "@mantine/core";
+import { useHotkeys, useMediaQuery } from "@mantine/hooks";
 import {
   LINES,
   buildFinish,
@@ -111,6 +111,18 @@ export function MatchScreen({ input, userSide, settings, onFinish }: { input: Ma
     }
   }
 
+  useHotkeys([
+    ["space", () => { if (!paused) setSkipping(true); }],
+    ["1", () => setSpeed("slow")],
+    ["2", () => setSpeed("normal")],
+    ["3", () => setSpeed("fast")],
+    ["Enter", () => {
+      if (pending) return;
+      if (halftime) setHalftime(false);
+      else if (done) finish();
+    }],
+  ]);
+
   function finish() {
     onFinish({ plan, userSide, goals, moments, autoScore: { home: plan.homeGoals, away: plan.awayGoals }, momentCount: script.momentArrivals.length });
   }
@@ -137,7 +149,7 @@ export function MatchScreen({ input, userSide, settings, onFinish }: { input: Ma
 
         <Group justify="space-between">
           <SegmentedControl size="xs" value={speed} onChange={(v) => setSpeed(v as Speed)} data={[{ label: "Slow", value: "slow" }, { label: "Normal", value: "normal" }, { label: "Fast", value: "fast" }]} />
-          <Button size="xs" variant="default" disabled={paused} onClick={() => setSkipping(true)}>Skip to next moment</Button>
+          <Button size="xs" variant="default" disabled={paused} onClick={() => setSkipping(true)} rightSection={<Kbd size="xs" visibleFrom="sm">Space</Kbd>}>Skip to next moment</Button>
         </Group>
 
         <Card withBorder padding={0}>
@@ -160,12 +172,12 @@ export function MatchScreen({ input, userSide, settings, onFinish }: { input: Ma
           <Card withBorder padding="md">
             <Group justify="space-between">
               <Text>Half-time. Same plan for the second half.</Text>
-              <Button onClick={() => setHalftime(false)}>Second half</Button>
+              <Button onClick={() => setHalftime(false)} rightSection={<Kbd visibleFrom="sm">Enter</Kbd>}>Second half</Button>
             </Group>
           </Card>
         )}
         {done && (
-          <Button size="lg" onClick={finish}>See the full-time report</Button>
+          <Button size="lg" onClick={finish} rightSection={<Kbd visibleFrom="sm">Enter</Kbd>}>See the full-time report</Button>
         )}
       </Stack>
 
